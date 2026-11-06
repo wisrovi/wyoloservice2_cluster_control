@@ -15,7 +15,6 @@ from backend.redis_client import get_redis_client
 AUTH_USERS_KEY = "cluster:auth:users"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
-
 def hash_password(password: str, salt: Optional[str] = None) -> str:
     """Hashes a password with a cryptographic salt using SHA-256.
 
@@ -30,7 +29,6 @@ def hash_password(password: str, salt: Optional[str] = None) -> str:
         salt = secrets.token_hex(16)
     hashed = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
     return f"{salt}${hashed}"
-
 
 def verify_password(plain_password: str, stored_hash: str) -> bool:
     """Verifies a plain password against a salt$hash string.
@@ -51,7 +49,6 @@ def verify_password(plain_password: str, stored_hash: str) -> bool:
     except Exception:
         return False
 
-
 def seed_default_admin() -> None:
     """Ensures default admin user 'wisrovi' exists in Redis on application startup."""
     try:
@@ -68,7 +65,6 @@ def seed_default_admin() -> None:
             print(f"[AUTH SEED] Admin user '{settings.DEFAULT_ADMIN_USER}' already present in Redis.")
     except Exception as e:
         print(f"[AUTH SEED] Warning: Failed to seed admin user to Redis: {e}")
-
 
 def authenticate_user(username: str, password: str) -> bool:
     """Authenticates username and password against Redis.
@@ -91,7 +87,6 @@ def authenticate_user(username: str, password: str) -> bool:
         print(f"[AUTH] Error verifying user credentials: {e}")
         return False
 
-
 def change_user_password(username: str, new_password: str) -> bool:
     """Updates password for a user in Redis.
 
@@ -113,7 +108,6 @@ def change_user_password(username: str, new_password: str) -> bool:
         print(f"[AUTH] Error changing password for {username}: {e}")
         return False
 
-
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Generates a signed JWT access token.
 
@@ -132,7 +126,6 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
-
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
     """FastAPI dependency to extract and validate the current authenticated user.
