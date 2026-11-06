@@ -18,9 +18,16 @@ class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
     """Custom HTTP handler serving the VSCode Workbench SPA."""
 
     def __init__(self, *args, **kwargs):
+        """Initialize the HTTP request handler with the static directory.
+
+        Args:
+            *args: Positional arguments passed to SimpleHTTPRequestHandler.
+            **kwargs: Keyword arguments passed to SimpleHTTPRequestHandler.
+        """
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
 
     def end_headers(self) -> None:
+        """Send no-cache HTTP headers before finalizing response headers."""
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
@@ -85,7 +92,12 @@ class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
-        """Log HTTP requests to stdout."""
+        """Log HTTP requests to stdout.
+
+        Args:
+            format: Format string for the log message.
+            *args: Positional format arguments.
+        """
         sys.stdout.write(f"[WorkbenchHTTP] {self.address_string()} - {format % args}\n")
         sys.stdout.flush()
 
