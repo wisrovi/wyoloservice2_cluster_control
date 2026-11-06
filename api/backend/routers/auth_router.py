@@ -17,13 +17,18 @@ from backend.schemas import (
     UserResponse,
 )
 
-
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
-
 
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest):
-    """Logs in with username and password, validating against Redis credentials."""
+    """Logs in with username and password, validating against Redis credentials.
+
+    Args:
+        payload: Contextual parameter or current authenticated user.
+
+    Returns:
+        FastAPI endpoint response payload.
+    """
     authenticated = authenticate_user(payload.username, payload.password)
     if not authenticated:
         raise HTTPException(
@@ -43,19 +48,32 @@ async def login(payload: LoginRequest):
         username=payload.username,
     )
 
-
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: str = Depends(get_current_user)):
-    """Returns currently authenticated user."""
-    return UserResponse(username=current_user, authenticated=True)
+    """Returns currently authenticated user.
 
+    Args:
+        current_user: Contextual parameter or current authenticated user.
+
+    Returns:
+        FastAPI endpoint response payload.
+    """
+    return UserResponse(username=current_user, authenticated=True)
 
 @router.post("/change-password")
 async def change_password(
     payload: PasswordChangeRequest,
     current_user: str = Depends(get_current_user),
 ):
-    """Changes password for the currently logged-in user."""
+    """Changes password for the currently logged-in user.
+
+    Args:
+        payload: Contextual parameter or current authenticated user.
+        current_user: Contextual parameter or current authenticated user.
+
+    Returns:
+        FastAPI endpoint response payload.
+    """
     # First verify current password
     if not authenticate_user(current_user, payload.current_password):
         raise HTTPException(
