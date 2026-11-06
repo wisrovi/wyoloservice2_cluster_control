@@ -6,8 +6,16 @@ from frontend.api_client import ClusterApiClient
 from frontend.styles import render_page_header
 
 
-def render_finops(api_client: ClusterApiClient, token: str):
-    """Renders the FinOps, Energy Monitoring, and Infrastructure Cost Governance dashboard."""
+def render_finops(api_client: ClusterApiClient, token: str) -> None:
+    """Renders the FinOps, Energy Monitoring, and Infrastructure Cost Governance dashboard.
+
+    Args:
+        api_client: ClusterApiClient instance used for cluster requests.
+        token: Authentication JWT token string.
+
+    Returns:
+        None.
+    """
     render_page_header(
         title="FinOps, Energy & Cost Governance",
         subtitle="Track real-time electricity consumption, billing rates (€/kWh), carbon footprint offsets, and cost projections.",
