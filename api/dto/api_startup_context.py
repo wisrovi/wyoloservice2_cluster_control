@@ -4,7 +4,6 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-
 class ApiStartupContext(BaseModel):
     """Typed state shared across every step of the API startup pipeline.
 
