@@ -8,7 +8,6 @@ from wpipe import step
 from backend.redis_client import get_redis_client
 from dto.api_startup_context import ApiStartupContext
 
-
 @step(
     name="CheckRedisConnection",
     version="v1.0",
