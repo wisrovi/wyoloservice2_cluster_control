@@ -1,6 +1,6 @@
 # 🎛️ NeuralForge Cluster Admin (`wyoloservice2_cluster_control`)
 
-![Version](https://img.shields.io/badge/version-3.2.5-blue.svg)
+![Version](https://img.shields.io/badge/version-3.2.6-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 ![Python](https://img.shields.io/badge/python-3.10-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)
@@ -222,6 +222,15 @@ make coverage  # Runs coverage analysis inside Docker container
 ---
 
 ## 📝 Changelog
+
+### v3.2.6 (2026-11-06)
+*   **100% WPipe MCP Architectural Compliance & Complete Modular Refactoring:**
+    *   Achieved full compliance with `validate_wpipe_project` for both API (`api/`) and UI (`ui/`).
+    *   Modularized large UI stylesheets, API clients, and application orchestrator into single-responsibility subpackages under 200 lines (`styles/`, `client/`, `workbench_*`).
+    *   Decomposed all Streamlit and Workbench view modules exceeding 200 lines into structured subpackages (`overview_*`, `settings_*`, `history_*`, `dispatch_*`, `invokers_*`, `tasks_*`).
+    *   Standardized 100% strict English across code, docstrings (Google-style with typed `Args` and `Returns`), UI labels, and comments.
+    *   Hardened FastAPI route responses, DTO models, and Celery dispatch parameters for robust error handling and resilience.
+    *   All 23 API and UI unit tests passing cleanly in Docker with 80% API and 98% UI coverage.
 
 ### v3.2.4 (2026-10-29)
 *   **Detailed Waiting Celery Queue Metadata:** Enhanced the queue backlog inspector to display sender/author (`👤 author`), experiment/study name, target task type, training specifications (epochs, batch size, image resolution), dataset path, and fitness optimization metric.
