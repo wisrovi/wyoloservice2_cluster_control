@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.5] - 2026-11-06
+
+### Added
+- **WPipe Dedicated Pipelines:** Extracted explicit pipeline DAGs into `api/pipelines.py` (`cluster_admin_api_pipeline`) and `ui/pipelines.py` (`cluster_admin_ui_pipeline`), enforcing WPipe Rule 1 compliance.
+- **Dependency Pinning:** Strictly pinned dependencies across `api/requirements.txt`, `ui/requirements.txt`, and `requirements-dev.txt` (`fastapi==0.110.0`, `httpx==0.27.2`, `pydantic==2.6.4`, `wpipe==2.4.0`) to prevent silent upstream breaking changes.
+- **Closure Elimination:** Refactored nested sort key definitions in `ui/frontend/views/invokers_view.py` and test mock closures in `tests/ui/test_startup_pipeline.py` into module-level functions and classes to uphold WPipe Rule 5.
+
 ## [3.2.4] - 2026-10-29
 
 ### Added
