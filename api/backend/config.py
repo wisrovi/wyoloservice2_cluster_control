@@ -3,7 +3,6 @@
 import os
 from typing import Optional
 
-
 class Settings:
     """Cluster Control backend configuration."""
 
@@ -32,6 +31,5 @@ class Settings:
     # Initial Admin Seed
     DEFAULT_ADMIN_USER: str = os.getenv("DEFAULT_ADMIN_USER", "wisrovi")
     DEFAULT_ADMIN_PASSWORD: str = os.getenv("DEFAULT_ADMIN_PASSWORD", "wyoloservice")
-
 
 settings = Settings()
