@@ -11,7 +11,6 @@ from states import ServeApi
 
 build_pipeline = cluster_admin_api_pipeline
 
-
 def main() -> dict[str, Any]:
     """Run the API startup pipeline.
 
@@ -20,7 +19,6 @@ def main() -> dict[str, Any]:
     """
     print(f"=== NeuralForge Cluster Admin API v{__version__} (WPipe) ===")
     return build_pipeline().run({})
-
 
 if __name__ == "__main__":
     main()
