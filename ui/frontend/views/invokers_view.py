@@ -1,9 +1,32 @@
 """Invokers management view with interactive resource sliders, filters, presets, and pause controls."""
 
+from typing import Any
 import re
 import streamlit as st
 from frontend.api_client import ClusterApiClient
 from frontend.styles import render_page_header
+
+
+def get_invoker_sort_key(node: dict, sort_by: str) -> Any:
+    """Computes sort key for an invoker node based on the selected sorting criterion.
+
+    Args:
+        node (dict): Invoker node dictionary.
+        sort_by (str): Sorting criterion string.
+
+    Returns:
+        Any: Sorting key value.
+    """
+    if sort_by == "Hostname":
+        return node.get("hostname", "")
+    if sort_by == "Most VRAM":
+        v_str = str(node.get("physical", {}).get("gpu_memory_total", ""))
+        m = re.search(r"(\d+)", v_str)
+        return -(int(m.group(1)) if m else 0)
+    if sort_by == "Most CPU":
+        c_str = str(node.get("physical", {}).get("cpu_cores", "0"))
+        return -(float(c_str) if c_str.replace(".", "", 1).isdigit() else 0.0)
+    return node.get("worker_ip", "")
 
 
 def render_invokers(api_client: ClusterApiClient, token: str):
@@ -105,20 +128,7 @@ def render_invokers(api_client: ClusterApiClient, token: str):
         ]
 
     # Sorting logic
-    def get_sort_key(node):
-        if sort_by == "Hostname":
-            return node.get("hostname", "")
-        if sort_by == "Most VRAM":
-            v_str = str(node.get("physical", {}).get("gpu_memory_total", ""))
-            m = re.search(r"(\d+)", v_str)
-            return -(int(m.group(1)) if m else 0)
-        if sort_by == "Most CPU":
-            c_str = str(node.get("physical", {}).get("cpu_cores", "0"))
-            return -(float(c_str) if c_str.replace(".", "", 1).isdigit() else 0.0)
-        # Default: IP
-        return node.get("worker_ip", "")
-
-    filtered = sorted(filtered, key=get_sort_key)
+    filtered = sorted(filtered, key=lambda node: get_invoker_sort_key(node, sort_by))
 
     # Header and Batch Actions
     col_cnt, col_b1, col_b2, col_b3, col_b4 = st.columns([2, 1, 1, 0.8, 1.2])
