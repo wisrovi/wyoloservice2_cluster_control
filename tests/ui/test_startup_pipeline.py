@@ -50,21 +50,34 @@ def test_load_ui_settings_reads_environment(monkeypatch: pytest.MonkeyPatch) -> 
     assert out["version"] == __version__
 
 
+class _RecordingProbe:
+    """Probe recorder for unit test verification."""
+
+    def __init__(self) -> None:
+        """Initializes empty probe history."""
+        self.urls: list[str] = []
+
+    def __call__(self, url: str) -> bool:
+        """Records visited URL and returns healthy."""
+        self.urls.append(url)
+        return True
+
+
+def _failing_get(*_args: Any, **_kwargs: Any) -> Any:
+    """Helper raising ConnectionError for network failure testing."""
+    raise wait_module.requests.ConnectionError("down")
+
+
 def test_wait_for_api_ready() -> None:
     """Validates that a healthy probe marks the API as ready and targets /health.
 
     What it tests:
     - The probe is called with '<api_url>/health' and api_ready becomes True.
     """
-    urls: list[str] = []
-
-    def probe(url: str) -> bool:
-        urls.append(url)
-        return True
-
+    probe = _RecordingProbe()
     out = WaitForApi(interval=0, probe=probe)({"api_url": "http://api:8001"})
     assert out["api_ready"] is True
-    assert urls == ["http://api:8001/health"]
+    assert probe.urls == ["http://api:8001/health"]
 
 
 def test_wait_for_api_timeout_is_non_fatal() -> None:
@@ -89,10 +102,7 @@ def test_default_probe_handles_connection_errors(monkeypatch: pytest.MonkeyPatch
     class _Resp:
         status_code = 200
 
-    def boom(*_args: Any, **_kwargs: Any) -> Any:
-        raise wait_module.requests.ConnectionError("down")
-
-    monkeypatch.setattr(wait_module.requests, "get", boom)
+    monkeypatch.setattr(wait_module.requests, "get", _failing_get)
     assert wait_module._default_probe("http://x/health") is False  # pylint: disable=protected-access
     monkeypatch.setattr(wait_module.requests, "get", lambda *_a, **_k: _Resp())
     assert wait_module._default_probe("http://x/health") is True  # pylint: disable=protected-access
