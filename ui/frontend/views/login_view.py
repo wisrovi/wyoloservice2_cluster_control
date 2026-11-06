@@ -6,8 +6,15 @@ from frontend.api_client import ClusterApiClient
 from frontend.styles import apply_custom_theme, clean_html
 
 
-def render_login(api_client: ClusterApiClient):
-    """Renders the authentication portal with VSCode Workbench styling."""
+def render_login(api_client: ClusterApiClient) -> None:
+    """Renders the authentication portal with VSCode Workbench styling.
+
+    Args:
+        api_client: ClusterApiClient instance used to authenticate against backend API.
+
+    Returns:
+        None.
+    """
     apply_custom_theme()
 
     col1, col2, col3 = st.columns([1, 1.8, 1])
