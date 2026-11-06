@@ -7,7 +7,6 @@ from wpipe import Pipeline
 from backend import __version__
 from states import CheckRedisConnection, LoadApiSettings, SeedAdminUser, ServeApi
 
-
 def cluster_admin_api_pipeline(serve_step: Optional[ServeApi] = None) -> Pipeline:
     """Build the API startup pipeline.
 
