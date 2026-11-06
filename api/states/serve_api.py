@@ -6,7 +6,6 @@ from wpipe import step
 
 from dto.api_startup_context import ApiStartupContext
 
-
 def _default_runner(app_path: str, host: str, port: int, log_level: str) -> None:
     """Start Uvicorn in the foreground.
 
@@ -19,7 +18,6 @@ def _default_runner(app_path: str, host: str, port: int, log_level: str) -> None
     import uvicorn  # pylint: disable=import-outside-toplevel
 
     uvicorn.run(app_path, host=host, port=port, log_level=log_level)
-
 
 @step(
     name="ServeApi",
