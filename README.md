@@ -268,6 +268,9 @@ make coverage  # Runs coverage analysis inside Docker container
     *   Added batch schedule pause action (`⏰ Pausa Lote` / `⏰ Pausa Hasta...`) across all cluster nodes.
     *   Enhanced node cards with live scheduled resumption badges and direct `/dev/shm` indicators.
 
+### v3.2.7 (2026-11-10)
+*   **Celery Redis-py Dependency Compatibility:** Updated `redis` requirement from `==5.0.3` to `>=6.1.0,<7` in `api/requirements.txt` to eliminate Kombu transport incompatibility.
+
 ### v3.1.9 (2026-10-28)
 *   **Scheduled Invoker Pause Wakeup & Process Schema Hardening:**
     *   Added support for pausing invokers until a specific wall-clock time (`until_time: "HH:MM"`), automatically computing target epoch timestamp for exact schedule resumption.
