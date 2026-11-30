@@ -1,6 +1,6 @@
 # 🎛️ NeuralForge Cluster Admin (`wyoloservice2_cluster_control`)
 
-![Version](https://img.shields.io/badge/version-3.2.6-blue.svg)
+![Version](https://img.shields.io/badge/version-3.2.7-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 ![Python](https://img.shields.io/badge/python-3.10-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)
@@ -222,6 +222,12 @@ make coverage  # Runs coverage analysis inside Docker container
 ---
 
 ## 📝 Changelog
+
+### v3.2.7 (2026-11-30)
+*   **Dynamic Multi-Key Invoker Auto-Discovery & Real-Time Status Resolution:**
+    *   Fixed invoker node discovery in `InvokersRepoMixin.list_invokers()` by querying all active Redis key patterns (`invoker:*:resources`, `invoker:*:heartbeat`, `invoker:*:version`, `invoker:*:status`), resolving the issue where only fallback nodes appeared in the UI.
+    *   Enhanced `get_invoker()` to seamlessly reconstruct full telemetry, NVML physical metrics, dynamic limits, and K8s readiness from live Redis hash resources and heartbeat vitality signals.
+    *   Accurately distinguishes online vs offline/draining/paused invokers based on active heartbeat TTL and maintenance drain keys.
 
 ### v3.2.6 (2026-11-06)
 *   **100% WPipe MCP Architectural Compliance & Complete Modular Refactoring:**
