@@ -3,7 +3,7 @@
 from typing import Any, Callable, Dict, List, Optional
 import streamlit as st
 
-__version__ = "3.2.6"
+__version__ = "3.2.7"
 
 
 def clean_html(html_str: str) -> str:
