@@ -5,7 +5,7 @@ import streamlit as st
 
 from .navigation import clean_html
 
-__version__ = "3.2.6"
+__version__ = "3.2.7"
 
 
 def render_vscode_breadcrumbs(category: str, view_name: str, file_name: str) -> None:
