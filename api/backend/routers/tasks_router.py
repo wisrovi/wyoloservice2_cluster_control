@@ -82,6 +82,8 @@ async def quick_launch_task(
         task=payload.task,
         imgsz=payload.imgsz,
         batch_size=payload.batch_size,
+        study_name=payload.study_name,
+        start_not_before=payload.start_not_before,
     )
 
 @router.post("/{study_id}/cancel")
