@@ -4,8 +4,7 @@ Assembles modular repository mixins under a single ClusterRepository facade,
 maintaining 100% backward compatibility while complying with WPipe QA architecture.
 """
 
-from typing import Optional
-import redis
+from typing import Any, Optional
 
 from .config import settings
 from .repositories import (
@@ -54,7 +53,7 @@ class ClusterRepository(
     node diagnostic instrumentation, and training telemetry tracking.
     """
 
-    def __init__(self, client: Optional[redis.Redis] = None) -> None:
+    def __init__(self, client: Optional[Any] = None) -> None:
         """Initializes the unified repository with Redis connection.
 
         Args:
