@@ -93,6 +93,20 @@ class ClusterWebhookRepoMixin(BaseRepository):
             "study_failed": 0xFF3333,
             "node_offline": 0xFF8800,
             "watchdog_alert": 0x9933FF,
+            "pod_evicted": 0xE11D48,
+            "queue_stall": 0xF59E0B,
+        }
+        template_defaults = {
+            "study_completed": {"summary": "Training study completed and artifacts synced to MinIO/MLflow."},
+            "study_failed": {"summary": "Training study terminated with non-zero exit code or CUDA error."},
+            "node_offline": {"summary": "Invoker worker missed Redis heartbeats and is unreachable."},
+            "watchdog_alert": {"summary": "Proactive cluster watchdog detected infrastructure degradation."},
+            "pod_evicted": {"summary": "Kubernetes executor pod was evicted or terminated (OOMKilled / Drain)."},
+            "queue_stall": {"summary": "Celery dispatch queue backlog stalled with zero active invoker consumers."},
+        }
+        effective_payload = custom_payload or {
+            "event": event_type,
+            **template_defaults.get(event_type, {"summary": f"Cluster notification for {event_type}"}),
         }
         body = {
             "username": "NeuralForge Cluster Bot",
@@ -107,7 +121,7 @@ class ClusterWebhookRepoMixin(BaseRepository):
                         {"name": "Status", "value": "Dispatched", "inline": True},
                         {
                             "name": "Payload Details",
-                            "value": json.dumps(custom_payload or {"event": event_type})[:500],
+                            "value": json.dumps(effective_payload)[:500],
                         },
                     ],
                 }
