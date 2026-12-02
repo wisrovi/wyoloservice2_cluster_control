@@ -1,5 +1,5 @@
 /**
- * NeuralForge Cluster Admin v3.1.8 — REST Client
+ * NeuralForge Cluster Admin v3.2.8 — REST Client
  * Communicates directly with FastAPI backend on :8001
  */
 
@@ -81,7 +81,15 @@ class ClusterApiClient {
         let errorMsg = `HTTP ${response.status}: ${response.statusText}`;
         try {
           const errorData = await response.json();
-          if (errorData.detail) errorMsg = errorData.detail;
+          if (Array.isArray(errorData.detail)) {
+            errorMsg = errorData.detail
+              .map(e => `${(e.loc || []).slice(-1)[0] || "field"}: ${e.msg}`)
+              .join("; ");
+          } else if (errorData.detail) {
+            errorMsg = typeof errorData.detail === "string"
+              ? errorData.detail
+              : JSON.stringify(errorData.detail);
+          }
         } catch (_) {}
         if (window.workbench) {
           window.workbench.logTerminal("ERROR", `${options.method || "GET"} ${endpoint} failed (${elapsed}ms): ${errorMsg}`);
@@ -123,7 +131,7 @@ class ClusterApiClient {
   async changePassword(oldPassword, newPassword) {
     return this.request("/api/v1/auth/change-password", {
       method: "POST",
-      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+      body: JSON.stringify({ current_password: oldPassword, new_password: newPassword }),
     });
   }
 
@@ -183,9 +191,9 @@ class ClusterApiClient {
   }
 
   async broadcastDockerPull(imageTag = null) {
-    return this.request("/api/v1/cluster/images/broadcast-pull", {
+    const qs = imageTag ? `?target_image=${encodeURIComponent(imageTag)}` : "";
+    return this.request(`/api/v1/cluster/images/broadcast-pull${qs}`, {
       method: "POST",
-      body: JSON.stringify({ image: imageTag }),
     });
   }
 
@@ -361,6 +369,12 @@ class ClusterApiClient {
   async retryQuarantine(taskId) {
     return this.request(`/api/v1/tasks/quarantine/${encodeURIComponent(taskId)}/retry`, {
       method: "POST",
+    });
+  }
+
+  async purgeQuarantine(taskId) {
+    return this.request(`/api/v1/tasks/quarantine/${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
     });
   }
 
