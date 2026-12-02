@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.8] - 2026-12-01
+
+### Fixed
+- **Celery Configuration & Visibility Timeout Protection:** Defined `CELERY_BROKER_URL` and `CELERY_BACKEND_URL` in `Settings` (`api/backend/config.py`), pinned `requests` and `PyYAML` in `api/requirements.txt`, and set `broker_transport_options={"visibility_timeout": 604800}` in `get_celery_app()` to prevent premature requeuing of long-running GPU trials.
+- **Invoker Resource Limits & Pause/Drain Synchronization:** Persisted resource limits to both `invoker:{ip}:resources` Redis hashes and `invoker:{ip}:limits` JSON payloads without overwriting `max_gpu_percent` during pause, resume, or drain operations; added Celery consumer toggling, temporal pause auto-expiration, heartbeat hostname resolution, accurate TCP socket diagnostics, and disk-critical warnings.
+- **Study Dispatch, Lifecycle, DLQ & DTO Alignment:** Updated `quick_launch_test` to build nested `train`/`sweeper`/`metadata` payloads and dispatch `tasks.train_on_gpu_simple` with priority queue routing and `eta` support; protected manager nodes (`NAS_Train_service`, `neuralforge-manager`) from `terminate=True` revocations and Docker pull broadcasts; fixed DLQ full `study_id` retry/purge resolution; aligned DTO schemas across diagnostics, logs, storage, FinOps, benchmarks, housekeeping, and webhooks.
+- **SPA Workbench Client & Views:** Fixed password change payload (`current_password`), 422 error array formatting, query-param Docker pull broadcasts, valid diurnal scheduler hours (`0-23`), active node badge counts, priority queue filters, log array rendering, and audit log operator attribution.
+
 ## [3.2.7] - 2026-11-30
 
 ### Fixed
