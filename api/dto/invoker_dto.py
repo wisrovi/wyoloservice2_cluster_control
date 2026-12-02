@@ -12,11 +12,11 @@ class InvokerLimitsUpdate(BaseModel):
     shm_size_gb: Optional[float] = Field(None, ge=1.0, le=128.0, description="K8s /dev/shm emptyDir memory limit in GiB")
 
 class InvokerPauseRequest(BaseModel):
-    """Request payload to temporarily or perpetually pause an invoker."""
+    """Request payload to temporarily or perpetually pause or resume an invoker."""
 
-    action: str = Field(..., pattern="^(pause|resume)$", description="'pause' or 'resume'")
-    mode: str = Field("temporal", pattern="^(temporal|perpetual)$", description="'temporal' or 'perpetual'")
-    hours: float = Field(4.0, ge=0.5, le=168.0, description="Hours for temporal pause")
+    action: str = Field("pause", pattern="^(pause|resume)$", description="'pause' or 'resume'")
+    mode: str = Field("temporal", pattern="^(temporal|perpetual|until)$", description="'temporal', 'perpetual', or 'until'")
+    hours: Optional[float] = Field(4.0, ge=0.5, le=168.0, description="Hours for temporal pause")
     until_time: Optional[str] = Field(None, pattern=r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$", description="Optional HH:MM time to wake up")
 
 class BatchLimitsUpdate(BaseModel):
