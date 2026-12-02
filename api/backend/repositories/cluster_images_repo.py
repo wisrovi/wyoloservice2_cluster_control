@@ -90,7 +90,7 @@ class ClusterImagesRepositoryMixin(BaseRepository):
         """
         invokers = self.list_invokers()
         dispatched_nodes = []
-        excluded_nodes = ["celery@NAS_Train_service", "192.168.1.200 (NAS Manager)"]
+        excluded_nodes = ["celery@NAS_Train_service", "celery@neuralforge-manager", "192.168.1.200 (NAS Manager)"]
 
         for inv in invokers:
             ip = inv.get("worker_ip", "")
@@ -103,6 +103,7 @@ class ClusterImagesRepositoryMixin(BaseRepository):
             dispatched_nodes.append(ip)
             pull_payload = {
                 "action": "force_docker_pull",
+                "image_name": target_image,
                 "image": target_image,
                 "timestamp": datetime.now().isoformat(),
                 "user": user,
@@ -121,7 +122,33 @@ class ClusterImagesRepositoryMixin(BaseRepository):
 
         try:
             app = get_celery_app()
-            app.control.broadcast("force_docker_pull", arguments={"image": target_image})
+            destinations = []
+            try:
+                insp = app.control.inspect(timeout=1.5)
+                ping_resp = insp.ping() or {}
+                for w_name in ping_resp.keys():
+                    low = w_name.lower()
+                    if "nas_train_service" in low or "neuralforge-manager" in low or "managers" in low:
+                        continue
+                    destinations.append(w_name)
+            except Exception:
+                pass
+
+            if not destinations and hasattr(self, "resolve_celery_worker_names"):
+                for ip in dispatched_nodes:
+                    for w_name in self.resolve_celery_worker_names(ip):
+                        low = w_name.lower()
+                        if "nas_train_service" in low or "neuralforge-manager" in low:
+                            continue
+                        if w_name not in destinations:
+                            destinations.append(w_name)
+
+            if destinations:
+                app.control.broadcast(
+                    "force_docker_pull",
+                    arguments={"image_name": target_image},
+                    destination=destinations,
+                )
         except Exception:
             pass
 
