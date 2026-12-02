@@ -76,12 +76,12 @@ window.ViewAudit = {
 
       tbody.innerHTML = logs.map(l => `
         <tr>
-          <td><code>${l.timestamp || l.time}</code></td>
-          <td><code>${l.operator || 'admin'}</code></td>
-          <td><code>${l.client_ip || '127.0.0.1'}</code></td>
-          <td><code>${l.action || l.event}</code></td>
-          <td><code>${l.target || 'Cluster'}</code></td>
-          <td><span class="badge badge-green">${l.status || 'SUCCESS'}</span></td>
+          <td><code>${escapeHtml(l.timestamp || l.time || '')}</code></td>
+          <td><code>${escapeHtml(l.user || l.operator || 'admin')}</code></td>
+          <td><code>${escapeHtml(l.client_ip || '127.0.0.1')}</code></td>
+          <td><code>${escapeHtml(l.action || l.event || '')}</code>${l.details ? `<div style="font-size: 10px; color: var(--vscode-fg-muted);">${escapeHtml(l.details)}</div>` : ''}</td>
+          <td><code>${escapeHtml(l.target || 'Cluster')}</code></td>
+          <td><span class="badge badge-green">${escapeHtml(String(l.status || 'SUCCESS').toUpperCase())}</span></td>
         </tr>
       `).join("");
     } catch (e) {
