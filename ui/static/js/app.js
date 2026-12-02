@@ -1,5 +1,5 @@
 /**
- * NeuralForge Cluster Admin v3.1.8 — VSCode Workbench Core Application
+ * NeuralForge Cluster Admin v3.2.8 — VSCode Workbench Core Application
  * Full-width, zero-latency desktop workbench replica
  */
 
@@ -57,7 +57,7 @@ class VSCodeWorkbench {
       this.startBackgroundTelemetry();
     }
 
-    this.logTerminal("SUCCESS", "NeuralForge Cluster Admin v3.1.8 Workbench initialized.");
+    this.logTerminal("SUCCESS", "NeuralForge Cluster Admin v3.2.8 Workbench initialized.");
     this.logTerminal("INFO", `Connected to API: ${window.apiClient.baseUrl}`);
   }
 
@@ -191,7 +191,7 @@ class VSCodeWorkbench {
     const totalJobs = activeCount + queuedCount;
 
     const totalNodes = this.cachedInvokers?.length || 0;
-    const onlineNodes = this.cachedInvokers?.filter(n => n.state === 'active').length || 0;
+    const onlineNodes = this.cachedInvokers?.filter(n => n.status === 'online' && n.pause_state === 'active').length || 0;
 
     const sections = [
       {
@@ -481,7 +481,7 @@ class VSCodeWorkbench {
         const vramCap = n.limits?.max_gpu_percent || n.max_gpu_percent || 30;
         const ram = n.limits?.max_ram || n.max_ram || '6g';
         const cores = n.limits?.max_cpu_cores || n.max_cpu_cores || 2;
-        const isPaused = (n.pause_state === 'paused');
+        const isPaused = Boolean(n.pause_state && n.pause_state !== 'active');
         return {
           category: "🖥️ NODOS & GPUS",
           title: `Nodo: ${host} (${ip}) — ${gpu}`,
@@ -528,12 +528,12 @@ class VSCodeWorkbench {
     if (Array.isArray(this.cachedQueuedTasks) && this.cachedQueuedTasks.length) {
       const queuedItems = this.cachedQueuedTasks.filter(t => {
         if (!q) return false;
-        const text = `${t.study_name || ''} ${t.model || ''} ${t.author || ''} ${t.queue || ''}`.toLowerCase();
+        const text = `${t.study_name || ''} ${t.task_id || t.id || ''} ${t.model || ''} ${t.author || ''} ${t.queue_name || t.queue || ''}`.toLowerCase();
         return text.includes(q);
       }).map(t => ({
         category: "⏳ COLA DE ESPERA",
-        title: `En Cola: ${t.study_name || t.id} (${t.model || 'YOLO'})`,
-        subtitle: `Cola: ${t.queue || 'wyolo_gpu_queue'} • Autor: ${t.author || 'N/A'}`,
+        title: `En Cola: ${t.study_name || t.task_id || t.id} (${t.model || 'YOLO'})`,
+        subtitle: `Cola: ${t.queue_name || t.queue || 'wyolo_gpu_queue'} • Autor: ${t.author || 'N/A'}`,
         action: () => {
           this.switchView("tasks");
         },
