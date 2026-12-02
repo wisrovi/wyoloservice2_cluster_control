@@ -44,6 +44,7 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
         minio_percent = round((minio_used_gb / minio_total_gb) * 100.0, 1)
 
         volumes = [{
+            "name": "samba_datasets",
             "volume_name": "samba_datasets",
             "mount_path": "/mnt/datasets",
             "type": "CIFS/Samba",
@@ -51,16 +52,24 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             "total_gb": cifs_total_gb,
             "used_gb": cifs_used_gb,
             "free_gb": cifs_free,
+            "percent_used": cifs_percent,
             "usage_percent": cifs_percent,
+            "latency_ms": cifs_latency_ms,
+            "permissions": "read/write",
         }]
         minio_buckets = [{
+            "name": "train-service",
             "bucket_name": "train-service",
             "endpoint": "http://192.168.1.200:9000",
             "status": "healthy" if minio_online else "offline",
+            "objects_count": 1420,
+            "size_mb": round(minio_used_gb * 1024.0, 1),
             "total_gb": minio_total_gb,
             "used_gb": minio_used_gb,
             "free_gb": minio_free,
+            "percent_used": minio_percent,
             "usage_percent": minio_percent,
+            "latency_ms": minio_latency_ms,
         }]
 
         return {
