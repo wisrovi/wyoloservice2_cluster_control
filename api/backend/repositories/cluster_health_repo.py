@@ -23,9 +23,28 @@ class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
             redis_status = "unreachable"
 
         invokers = self.list_invokers()
-        healthy_nodes = sum(1 for inv in invokers if inv.get("status") == "online")
+        online_nodes = sum(1 for inv in invokers if inv.get("status") == "online")
+        healthy_nodes = sum(
+            1
+            for inv in invokers
+            if inv.get("status") == "online" and inv.get("pause_state", "active") == "active"
+        )
         zombie_nodes = sum(1 for inv in invokers if inv.get("status") == "offline")
-        paused_nodes = sum(1 for inv in invokers if inv.get("status") == "paused")
+        paused_nodes = sum(
+            1
+            for inv in invokers
+            if "pause" in str(inv.get("pause_state", ""))
+            or inv.get("pause_state") == "draining"
+            or inv.get("status") == "paused"
+        )
+        total_gpus = sum(
+            int(
+                inv.get("physical", {}).get("gpu_count")
+                or len(inv.get("physical", {}).get("gpu_devices", []))
+                or (1 if inv.get("physical", {}).get("gpu_model") else 0)
+            )
+            for inv in invokers
+        )
 
         samba_status = "healthy"
         samba_msg = "Samba shares reachable"
@@ -47,19 +66,25 @@ class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
         elif zombie_nodes > 0:
             status = "degraded"
 
+        active_count = len(self.list_active_tasks())
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         return {
             "status": status,
             "redis_status": redis_status,
             "redis_latency_ms": redis_latency_ms,
+            "online_nodes": online_nodes,
             "healthy_nodes": healthy_nodes,
             "zombie_nodes": zombie_nodes,
             "paused_nodes": paused_nodes,
             "total_nodes": len(invokers),
+            "total_gpus": total_gpus,
             "storage_samba": {"status": samba_status, "message": samba_msg},
             "storage_minio": {"status": minio_status, "message": minio_msg},
             "celery_broker_status": "healthy" if celery_active else "unreachable",
-            "active_tasks_count": len(self.list_active_tasks()),
-            "last_checked": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "active_tasks_count": active_count,
+            "active_trials_count": active_count,
+            "last_checked": now_str,
+            "timestamp": now_str,
         }
 
     def get_cluster_overview(self) -> Dict[str, Any]:
@@ -67,22 +92,40 @@ class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
         invokers = self.list_invokers()
         active_tasks = self.list_active_tasks()
         total_nodes = len(invokers)
-        active_nodes = sum(1 for inv in invokers if inv.get("status") == "online")
-        paused_nodes = sum(1 for inv in invokers if inv.get("status") == "paused")
+        online_nodes = sum(1 for inv in invokers if inv.get("status") == "online")
+        active_nodes = sum(
+            1
+            for inv in invokers
+            if inv.get("status") == "online" and inv.get("pause_state", "active") == "active"
+        )
+        paused_nodes = sum(
+            1
+            for inv in invokers
+            if "pause" in str(inv.get("pause_state", ""))
+            or inv.get("pause_state") == "draining"
+            or inv.get("status") == "paused"
+        )
 
         total_gpus = sum(
-            len(inv.get("physical", {}).get("gpu_devices", []))
-            or (1 if inv.get("physical", {}).get("gpu_model") else 0)
+            int(
+                inv.get("physical", {}).get("gpu_count")
+                or len(inv.get("physical", {}).get("gpu_devices", []))
+                or (1 if inv.get("physical", {}).get("gpu_model") else 0)
+            )
             for inv in invokers
         )
+        active_count = len(active_tasks)
 
         return {
             "total_nodes": total_nodes,
+            "online_nodes": online_nodes,
             "active_nodes": active_nodes,
             "paused_nodes": paused_nodes,
             "total_gpus": total_gpus,
-            "active_trials": len(active_tasks),
+            "active_trials": active_count,
+            "active_trials_count": active_count,
             "invokers": invokers,
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
     def check_and_trigger_watchdog_alerts(self) -> Dict[str, Any]:
