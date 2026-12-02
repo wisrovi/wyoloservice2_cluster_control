@@ -106,6 +106,7 @@ async def update_limits(
         max_ram=payload.max_ram,
         max_cpu_cores=payload.max_cpu_cores,
         shm_size_gb=payload.shm_size_gb,
+        user=current_user,
     )
     return {
         "status": "success",
@@ -139,6 +140,7 @@ async def batch_update_limits(
             max_ram=payload.max_ram,
             max_cpu_cores=payload.max_cpu_cores,
             shm_size_gb=payload.shm_size_gb,
+            user=current_user,
         )
         updated_count += 1
 
