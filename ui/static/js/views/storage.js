@@ -165,12 +165,13 @@ window.ViewStorage = {
           vTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">No volumes reported.</td></tr>`;
         } else {
           vTbody.innerHTML = volumes.map(v => {
-            const pct = v.percent_used || 0;
+            const vName = v.name || v.volume_name || "volume";
+            const pct = v.percent_used ?? v.usage_percent ?? 0;
             return `
               <tr>
-                <td><strong>${v.name}</strong></td>
-                <td><code>${v.mount_path}</code></td>
-                <td><strong>${v.used_gb} GB</strong> / ${v.total_gb} GB</td>
+                <td><strong>${escapeHtml(vName)}</strong></td>
+                <td><code>${escapeHtml(v.mount_path || "/mnt/datasets")}</code></td>
+                <td><strong>${v.used_gb ?? 0} GB</strong> / ${v.total_gb ?? 0} GB</td>
                 <td>
                   <div style="display: flex; align-items: center; gap: 8px;">
                     <div style="flex: 1; min-width: 80px; height: 6px; background: #333; border-radius: 3px; overflow: hidden;">
@@ -180,8 +181,8 @@ window.ViewStorage = {
                   </div>
                 </td>
                 <td><code>${v.latency_ms ? v.latency_ms + ' ms' : '< 1ms'}</code></td>
-                <td><span class="badge badge-blue">${v.permissions || 'read/write'}</span></td>
-                <td><span class="badge badge-green">${v.status || 'Online'}</span></td>
+                <td><span class="badge badge-blue">${escapeHtml(v.permissions || 'read/write')}</span></td>
+                <td><span class="badge badge-green">${escapeHtml(v.status || 'Online')}</span></td>
               </tr>
             `;
           }).join("");
@@ -194,15 +195,18 @@ window.ViewStorage = {
         if (!minio.length) {
           mTbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">No MinIO buckets found.</td></tr>`;
         } else {
-          mTbody.innerHTML = minio.map(b => `
-            <tr>
-              <td><code><strong>${b.name}</strong></code></td>
-              <td>${b.objects_count || 0} objects</td>
-              <td><strong>${b.size_mb ? (b.size_mb >= 1024 ? (b.size_mb/1024).toFixed(2) + ' GB' : b.size_mb + ' MB') : '0 MB'}</strong></td>
-              <td style="color: var(--vscode-fg-muted); font-size: 11px;">${b.name.includes("checkpoint") ? "Model weights & best.pt" : (b.name.includes("mlflow") ? "MLflow metrics & parameters" : "Generated reports & XAI visuals")}</td>
-              <td><span class="badge badge-green">${b.status || 'Active'}</span></td>
-            </tr>
-          `).join("");
+          mTbody.innerHTML = minio.map(b => {
+            const bName = b.name || b.bucket_name || "";
+            return `
+              <tr>
+                <td><code><strong>${escapeHtml(bName || 'bucket')}</strong></code></td>
+                <td>${b.objects_count || 0} objects</td>
+                <td><strong>${b.size_mb ? (b.size_mb >= 1024 ? (b.size_mb / 1024).toFixed(2) + ' GB' : b.size_mb + ' MB') : (b.used_gb ? b.used_gb + ' GB' : '0 MB')}</strong></td>
+                <td style="color: var(--vscode-fg-muted); font-size: 11px;">${bName.includes("checkpoint") ? "Model weights & best.pt" : (bName.includes("mlflow") ? "MLflow metrics & parameters" : "Generated reports & XAI visuals")}</td>
+                <td><span class="badge badge-green">${escapeHtml(b.status || 'Active')}</span></td>
+              </tr>
+            `;
+          }).join("");
         }
       }
 
