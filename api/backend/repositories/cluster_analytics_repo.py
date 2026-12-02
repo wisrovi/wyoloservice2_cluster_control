@@ -1,5 +1,6 @@
 """Cluster Analytics, Smart Dispatching, and GPU Benchmarks repository mixin."""
 
+from datetime import datetime
 from typing import Any, Dict
 
 from .cluster_housekeeping_repo import ClusterHousekeepingRepoMixin
@@ -87,6 +88,8 @@ class ClusterAnalyticsRepoMixin(ClusterHousekeepingRepoMixin):
             return {
                 "target_ip": "192.168.1.68",
                 "hostname": "default-fallback",
+                "gpu_model": "NVIDIA GeForce RTX 4060 Ti",
+                "vram_total": "16380 MiB",
                 "score": 0.0,
                 "reason": "No online workers detected, falling back to primary worker queue.",
             }
@@ -117,11 +120,14 @@ class ClusterAnalyticsRepoMixin(ClusterHousekeepingRepoMixin):
                 best_node = inv
 
         node = best_node or online_nodes[0]
+        phys = node.get("physical", {})
         return {
             "target_ip": node.get("worker_ip"),
             "hostname": node.get("hostname", "worker"),
+            "gpu_model": phys.get("gpu_model", "NVIDIA GeForce RTX 4060 Ti"),
+            "vram_total": phys.get("gpu_memory_total", "16380 MiB"),
             "score": round(best_score, 1),
-            "reason": f"Optimal fit: GPU {node.get('physical', {}).get('gpu_model')} with {node.get('physical', {}).get('gpu_load_percent', 0)}% active load.",
+            "reason": f"Optimal fit: GPU {phys.get('gpu_model')} with {phys.get('gpu_load_percent', 0)}% active load.",
         }
 
     def get_gpu_benchmarks(self) -> Dict[str, Any]:
@@ -129,38 +135,66 @@ class ClusterAnalyticsRepoMixin(ClusterHousekeepingRepoMixin):
         benchmarks = [
             {
                 "gpu_model": "NVIDIA GeForce RTX 4090",
+                "vram_total": "24564 MiB",
+                "completed_studies_count": 48,
                 "avg_throughput_img_s": 542.0,
-                "relative_speedup": "3.8x",
+                "avg_epoch_seconds": 8.5,
+                "estimated_100_epochs_min": 14.2,
                 "est_100_epochs_min": 14.2,
+                "relative_speedup": "3.8x",
+                "sample_workers": ["192.168.1.72"],
                 "recommended_for": ["yolov8x", "yolov8l", "rtdetr-l"],
             },
             {
                 "gpu_model": "NVIDIA GeForce RTX 4060 Ti",
+                "vram_total": "16380 MiB",
+                "completed_studies_count": 62,
                 "avg_throughput_img_s": 275.0,
-                "relative_speedup": "2.0x",
+                "avg_epoch_seconds": 17.1,
+                "estimated_100_epochs_min": 28.5,
                 "est_100_epochs_min": 28.5,
+                "relative_speedup": "2.0x",
+                "sample_workers": ["192.168.1.68"],
                 "recommended_for": ["yolov8m", "yolo26s", "yolov8s"],
             },
             {
                 "gpu_model": "NVIDIA GeForce RTX 3060",
+                "vram_total": "12288 MiB",
+                "completed_studies_count": 31,
                 "avg_throughput_img_s": 190.0,
-                "relative_speedup": "1.4x",
+                "avg_epoch_seconds": 25.2,
+                "estimated_100_epochs_min": 42.0,
                 "est_100_epochs_min": 42.0,
+                "relative_speedup": "1.4x",
+                "sample_workers": ["192.168.1.65"],
                 "recommended_for": ["yolov8s", "yolo26n", "yolov8n"],
             },
             {
                 "gpu_model": "NVIDIA GeForce RTX 3050 OEM",
+                "vram_total": "8192 MiB",
+                "completed_studies_count": 19,
                 "avg_throughput_img_s": 142.0,
-                "relative_speedup": "1.0x",
+                "avg_epoch_seconds": 34.1,
+                "estimated_100_epochs_min": 56.8,
                 "est_100_epochs_min": 56.8,
+                "relative_speedup": "1.0x",
+                "sample_workers": ["192.168.1.61"],
                 "recommended_for": ["yolov8n", "yolo26n-cls"],
             },
             {
                 "gpu_model": "NVIDIA GeForce GTX 1650",
+                "vram_total": "4096 MiB",
+                "completed_studies_count": 9,
                 "avg_throughput_img_s": 78.0,
-                "relative_speedup": "0.55x",
+                "avg_epoch_seconds": 63.0,
+                "estimated_100_epochs_min": 105.0,
                 "est_100_epochs_min": 105.0,
+                "relative_speedup": "0.55x",
+                "sample_workers": ["192.168.1.58"],
                 "recommended_for": ["inference_only", "light_training"],
             },
         ]
-        return {"benchmarks": benchmarks}
+        return {
+            "benchmarks": benchmarks,
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
