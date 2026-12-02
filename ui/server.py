@@ -11,6 +11,11 @@ import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+try:
+    from frontend import __version__ as UI_VERSION
+except Exception:
+    UI_VERSION = "3.2.8"
+
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
@@ -41,7 +46,7 @@ class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
-            payload = json.dumps({"status": "healthy", "service": "cluster_admin_ui", "version": "3.2.4"})
+            payload = json.dumps({"status": "healthy", "service": "cluster_admin_ui", "version": UI_VERSION})
             self.wfile.write(payload.encode("utf-8"))
             return
 
@@ -70,7 +75,7 @@ class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
 
   window.__CLUSTER_CONFIG__ = {{
     apiUrl: resolvedUrl,
-    version: "3.2.4"
+    version: "{UI_VERSION}"
   }};
 }})();
 """
@@ -116,7 +121,7 @@ def run_server(port: int = 8501, address: str = "0.0.0.0") -> None:
 
     server_address = (address, port)
     httpd = ThreadingHTTPServer(server_address, WorkbenchHttpHandler)
-    print(f"=== NeuralForge VSCode Workbench SPA v3.0.0 ===")
+    print(f"=== NeuralForge VSCode Workbench SPA v{UI_VERSION} ===")
     print(f"Serving static assets from: {STATIC_DIR}")
     print(f"Listening on: http://{address}:{port}")
     try:
