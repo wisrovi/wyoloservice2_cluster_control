@@ -91,15 +91,17 @@ class InvokersDiagnosticsRepoMixin:
         )
 
         ssh_port_open = False
+        ping_ok = False
         latency_ms = None
         t0 = time.time()
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s.settimeout(0.8)
             res = s.connect_ex((worker_ip, 22))
-            latency_ms = round((time.time() - t0) * 1000, 2)
             if res == 0:
                 ssh_port_open = True
+                ping_ok = True
+                latency_ms = round((time.time() - t0) * 1000, 2)
             s.close()
         except Exception:
             ssh_port_open = False
@@ -110,7 +112,7 @@ class InvokersDiagnosticsRepoMixin:
             insp = app.control.inspect(timeout=1.0)
             active_q = insp.active_queues() or {}
             for target_name, q_list in active_q.items():
-                if "NAS_Train_service" in target_name:
+                if "NAS_Train_service" in target_name or "neuralforge-manager" in target_name:
                     continue
                 for q in q_list:
                     if q.get("name") == worker_ip:
@@ -119,7 +121,6 @@ class InvokersDiagnosticsRepoMixin:
         except Exception:
             celery_active = False
 
-        ping_ok = ssh_port_open or latency_ms is not None
         suggested_actions = []
         if celery_active and ssh_port_open:
             status = "healthy"
