@@ -71,6 +71,9 @@ class K8sRepoMixin:
         if worker_ip and worker_ip != "cluster":
             self.client.set(f"invoker:{worker_ip}:kill_pod_signal", json.dumps(kill_payload), ex=300)
 
+        self.client.set(f"study:{study_id}:cancel", "1", ex=86400)
+        self.client.set(f"wyolo:study:{study_id}:cancel", "1", ex=86400)
+        self.client.srem("cluster:active_tasks", study_id)
         self.client.delete(f"study:{study_id}:active_trial")
         self.client.set(f"study:{study_id}:error", json.dumps({
             "code": "POD_KILLED_BY_ADMIN",
