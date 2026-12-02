@@ -156,8 +156,9 @@ window.ViewOverview = {
 
           <select id="overview-queued-filter-priority" class="form-control form-control-sm" style="width: 130px;" onchange="window.ViewOverview.onQueuedFilterChange()">
             <option value="All">Todas Prioridades</option>
-            <option value="NORMAL">NORMAL</option>
-            <option value="HIGH">HIGH</option>
+            <option value="high">HIGH</option>
+            <option value="medium">MEDIUM</option>
+            <option value="low">LOW</option>
           </select>
 
           <select id="overview-queued-filter-model" class="form-control form-control-sm" style="width: 130px;" onchange="window.ViewOverview.onQueuedFilterChange()">
@@ -293,10 +294,10 @@ window.ViewOverview = {
         activeTasks = Array.isArray(tasksRes) ? tasksRes : (tasksRes.tasks || []);
       } catch (_) {}
 
-      const totalNodes = overview.total_nodes || nodes.length || 0;
-      const onlineNodes = overview.online_nodes || nodes.filter(n => n.status === "online").length;
-      const activeNodes = overview.active_nodes || nodes.filter(n => n.pause_state === "active").length;
-      const pausedNodes = overview.paused_nodes || nodes.filter(n => (n.pause_state && n.pause_state.includes("pause")) || n.pause_state === "draining").length;
+      const totalNodes = overview.total_nodes ?? nodes.length ?? 0;
+      const onlineNodes = overview.online_nodes ?? nodes.filter(n => n.status === "online").length;
+      const activeNodes = overview.active_nodes ?? nodes.filter(n => n.status === "online" && n.pause_state === "active").length;
+      const pausedNodes = overview.paused_nodes ?? nodes.filter(n => (n.pause_state && n.pause_state.includes("pause")) || n.pause_state === "draining").length;
       const totalGpus = overview.total_gpus || nodes.reduce((acc, n) => acc + (n.physical?.gpu_count || 1), 0);
       const activeCount = activeTasks.length || overview.active_trials_count || 0;
 
@@ -458,7 +459,7 @@ window.ViewOverview = {
 
     if (queueSel) {
       const curr = queueSel.value || "All";
-      const queues = Array.from(new Set(tasks.map(t => t.queue_name || "wyolo_gpu_queue"))).filter(Boolean).sort();
+      const queues = Array.from(new Set(tasks.map(t => t.queue_name || t.queue || "wyolo_gpu_queue"))).filter(Boolean).sort();
       queueSel.innerHTML = `<option value="All">Todas las Colas / Nodos</option>` +
         queues.map(q => `<option value="${escapeHtml(q)}">${escapeHtml(q)}</option>`).join("");
       queueSel.value = queues.includes(curr) ? curr : "All";
@@ -521,17 +522,20 @@ window.ViewOverview = {
     const modelFilter = document.getElementById("overview-queued-filter-model")?.value || "All";
 
     const filtered = (this.queuedData || []).filter(t => {
-      if (queueFilter !== "All" && (t.queue_name || "wyolo_gpu_queue") !== queueFilter) return false;
-      if (prioFilter !== "All" && ((t.priority || "NORMAL").toUpperCase()) !== prioFilter) return false;
+      const tQueue = t.queue_name || t.queue || "wyolo_gpu_queue";
+      const tId = t.task_id || t.id || "";
+      const tPrio = String(t.priority || "low").toLowerCase();
+      if (queueFilter !== "All" && tQueue !== queueFilter) return false;
+      if (prioFilter !== "All" && tPrio !== prioFilter.toLowerCase()) return false;
       if (modelFilter !== "All" && (t.model || "yolo") !== modelFilter) return false;
       if (q) {
         const text = [
           t.study_name || "",
-          t.task_id || "",
+          tId,
           t.author || "",
           t.model || "",
           t.dataset || "",
-          t.queue_name || ""
+          tQueue
         ].join(" ").toLowerCase();
         if (!text.includes(q)) return false;
       }
@@ -584,16 +588,17 @@ window.ViewOverview = {
     if (btnNext) btnNext.disabled = (this.queuedPage >= totalPages);
 
     tbody.innerHTML = pagedTasks.map(t => {
-      const studyName = t.study_name || t.task_id || "Queued Job";
+      const tid = t.task_id || t.id || "";
+      const studyName = t.study_name || tid || "Queued Job";
       const author = t.author || "Unknown";
-      const qName = t.queue_name || "wyolo_gpu_queue";
+      const qName = t.queue_name || t.queue || "wyolo_gpu_queue";
       const isNodeQueue = qName.includes(".") || qName.startsWith("192.") || qName.startsWith("worker");
       const qBadge = isNodeQueue
         ? `<span class="badge badge-green" title="Direct Node Queue">${escapeHtml(qName)}</span>`
         : `<span class="badge badge-blue" title="Public Celery Queue">${escapeHtml(qName)}</span>`;
       const model = t.model || "yolo";
       const dataset = t.dataset || "N/A";
-      const prio = (t.priority || "NORMAL").toUpperCase();
+      const prio = (t.priority || "low").toUpperCase();
       const prioBadge = prio === "HIGH"
         ? `<span class="badge badge-amber">${prio}</span>`
         : `<span class="badge badge-blue">${prio}</span>`;
@@ -603,7 +608,7 @@ window.ViewOverview = {
         <tr>
           <td>
             <div><strong>${escapeHtml(studyName)}</strong></div>
-            <div style="font-size: 10px; color: var(--vscode-fg-muted); font-family: var(--vscode-mono-family);">${escapeHtml(t.task_id || '')}</div>
+            <div style="font-size: 10px; color: var(--vscode-fg-muted); font-family: var(--vscode-mono-family);">${escapeHtml(tid)}</div>
           </td>
           <td><span style="color: var(--vscode-fg-muted); font-size: 12px;">${escapeHtml(author)}</span></td>
           <td>${qBadge}</td>
@@ -614,7 +619,7 @@ window.ViewOverview = {
           <td>${prioBadge}</td>
           <td><span style="font-size: 11px; color: var(--vscode-fg-muted);">${escapeHtml(queuedAt)}</span></td>
           <td>
-            <button class="btn btn-danger btn-sm" id="btn-cancel-q-${t.task_id}" onclick="window.ViewOverview.cancelQueuedTask('${t.task_id}', '${escapeHtml(studyName)}')" title="Cancelar y eliminar de cola">
+            <button class="btn btn-danger btn-sm" id="btn-cancel-q-${tid}" onclick="window.ViewOverview.cancelQueuedTask('${tid}', '${escapeHtml(studyName)}')" title="Cancelar y eliminar de cola">
               🗑️ Cancel
             </button>
           </td>
@@ -707,17 +712,20 @@ window.ViewOverview = {
     const modelFilter = document.getElementById("overview-queued-filter-model")?.value || "All";
 
     const filtered = (this.queuedData || []).filter(t => {
-      if (queueFilter !== "All" && (t.queue_name || "wyolo_gpu_queue") !== queueFilter) return false;
-      if (prioFilter !== "All" && ((t.priority || "NORMAL").toUpperCase()) !== prioFilter) return false;
+      const tQueue = t.queue_name || t.queue || "wyolo_gpu_queue";
+      const tId = t.task_id || t.id || "";
+      const tPrio = String(t.priority || "low").toLowerCase();
+      if (queueFilter !== "All" && tQueue !== queueFilter) return false;
+      if (prioFilter !== "All" && tPrio !== prioFilter.toLowerCase()) return false;
       if (modelFilter !== "All" && (t.model || "yolo") !== modelFilter) return false;
       if (q) {
         const text = [
           t.study_name || "",
-          t.task_id || "",
+          tId,
           t.author || "",
           t.model || "",
           t.dataset || "",
-          t.queue_name || ""
+          tQueue
         ].join(" ").toLowerCase();
         if (!text.includes(q)) return false;
       }
@@ -741,7 +749,7 @@ window.ViewOverview = {
     }
 
     window.workbench.logTerminal("WARN", `Cancelando en lote ${filtered.length} tareas filtradas...`);
-    const taskIds = filtered.map(t => t.task_id);
+    const taskIds = filtered.map(t => t.task_id || t.id).filter(Boolean);
 
     try {
       const res = await window.apiClient.deleteQueuedTasksBatch(taskIds);
