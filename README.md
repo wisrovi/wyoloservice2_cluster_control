@@ -1,6 +1,6 @@
 # 🎛️ NeuralForge Cluster Admin (`wyoloservice2_cluster_control`)
 
-![Version](https://img.shields.io/badge/version-3.2.7-blue.svg)
+![Version](https://img.shields.io/badge/version-3.2.8-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 ![Python](https://img.shields.io/badge/python-3.10-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)
@@ -222,6 +222,14 @@ make coverage  # Runs coverage analysis inside Docker container
 ---
 
 ## 📝 Changelog
+
+### v3.2.8 (2026-12-01)
+*   **Full-Stack Telemetry, Celery Broker Safety & Governance Synchronization:**
+    *   Fixed `Settings.CELERY_BROKER_URL` / `CELERY_BACKEND_URL` in `api/backend/config.py` and configured `broker_transport_options={"visibility_timeout": 604800}` in `get_celery_app()` so Celery inspections never reset 7-day GPU trial visibility timeouts.
+    *   Synchronized dynamic invoker limits (`max_gpu_percent`, `max_ram`, `max_cpu_cores`, `shm_size_gb`) across both `invoker:{ip}:resources` Redis hashes and `invoker:{ip}:limits` JSON keys, returning complete live node details.
+    *   Refactored invoker pause, resume, and drain workflows to preserve configured GPU caps, manage Celery queue consumers (`add_consumer` / `cancel_consumer`), auto-expire temporal pauses, surface disk-critical warnings, and synchronize drain state with `wyoloservice2_invoker`.
+    *   Hardened study dispatch (`tasks.train_on_gpu_simple` with nested YAML config, priority queues, and ETA support), safe worker-only task revocation (excluding manager nodes), DLQ full `study_id` resolution, and DTO field alignment across diagnostics, storage, FinOps, benchmarks, housekeeping, and webhooks.
+    *   Aligned SPA frontend views (`api.js`, `app.js`, `dispatch.js`, `nodes.js`, `overview.js`, `tasks.js`, `history.js`, `storage.js`, `audit.js`) and dynamic version reporting (`v3.2.8`).
 
 ### v3.2.7 (2026-11-30)
 *   **Dynamic Multi-Key Invoker Auto-Discovery & Real-Time Status Resolution:**
