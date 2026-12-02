@@ -299,7 +299,7 @@ window.ViewNodes = {
 
   updateCounts() {
     const total = this.invokersData.length;
-    const active = this.invokersData.filter(i => i.pause_state === "active").length;
+    const active = this.invokersData.filter(i => i.status === "online" && i.pause_state === "active").length;
     const paused = this.invokersData.filter(i => i.pause_state && i.pause_state.includes("pause")).length;
     const draining = this.invokersData.filter(i => i.pause_state === "draining").length;
 
@@ -328,7 +328,7 @@ window.ViewNodes = {
 
     // 1. Status Filter
     if (this.activeFilterStatus === "active") {
-      filtered = filtered.filter(i => i.pause_state === "active");
+      filtered = filtered.filter(i => i.status === "online" && i.pause_state === "active");
     } else if (this.activeFilterStatus === "paused") {
       filtered = filtered.filter(i => i.pause_state && i.pause_state.includes("pause"));
     } else if (this.activeFilterStatus === "draining") {
@@ -388,10 +388,12 @@ window.ViewNodes = {
       if (pauseState === "draining") {
         statusBadge = `<span class="badge badge-amber" style="background: rgba(239, 68, 68, 0.2); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.4);">🛡️ Draining</span>`;
         pauseActionsHtml = `<button class="btn btn-sm" style="background: #10B981; color: white;" onclick="window.ViewNodes.toggleDrain('${ip}', false)">✅ Undrain</button>`;
+      } else if (pauseState === "paused_disk_critical") {
+        statusBadge = `<span class="badge badge-red" title="Disk free space < 5%">💾 Disk Critical</span>`;
       } else if (pauseState === "paused_temporal" || (pauseState.includes("pause") && pauseState !== "paused_perpetual")) {
         const remainingStr = formatRemainingTime(pauseUntil);
-        const timePart = pauseUntil.includes("T") ? pauseUntil.split("T")[1].substring(0, 5) : pauseUntil;
-        statusBadge = `<span class="badge badge-amber" title="Pausa Temporal hasta: ${pauseUntil}">⏱️ Pausa (${timePart || remainingStr})</span>`;
+        const displayUntil = pauseUntil.includes("T") ? pauseUntil.split("T")[1].substring(0, 5) : remainingStr;
+        statusBadge = `<span class="badge badge-amber" title="Pausa Temporal hasta: ${pauseUntil}">⏱️ Pausa (${displayUntil})</span>`;
         pauseActionsHtml = `
           <button class="btn btn-sm" style="background: #10B981; color: white; font-weight: 600;" onclick="window.ViewNodes.resumeNode('${ip}')" title="Reanudar recepción de tareas en este nodo">▶️ Reanudar</button>
           <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.openPauseModal('${ip}', '${escapeHtml(hostname)}')" title="Ajustar tiempo de pausa o cambiar modo">✏️ Pausa</button>
