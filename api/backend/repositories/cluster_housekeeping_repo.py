@@ -5,6 +5,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from .base_repo import BaseRepository
+from .studies_metrics_helper import find_wyolo_keys
 
 class ClusterHousekeepingRepoMixin(BaseRepository):
     """Repository mixin for cluster housekeeping, study purges, and trends."""
@@ -74,6 +75,8 @@ class ClusterHousekeepingRepoMixin(BaseRepository):
                 ]
                 for k in keys_to_del:
                     purged += int(self.client.delete(k) or 0)
+                for ek in find_wyolo_keys(self.client, "wyolo:errors", s_id):
+                    purged += int(self.client.delete(ek) or 0)
                 self.client.srem("cluster:active_tasks", s_id)
                 self.client.srem("cluster:dlq:tasks", s_id)
         except Exception:
