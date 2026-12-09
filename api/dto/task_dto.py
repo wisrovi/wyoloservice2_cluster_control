@@ -16,6 +16,8 @@ class TaskResponse(BaseModel):
     destination_node: Optional[str] = None
     worker_ip: Optional[str] = None
     dataset: Optional[str] = None
+    epoch_progress: Optional[str] = ""
+    eta: Optional[Any] = None
     progress: Dict[str, Any]
     active_trial: Optional[Dict[str, Any]]
     start_time: Optional[str]
