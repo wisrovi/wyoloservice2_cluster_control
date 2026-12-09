@@ -1,6 +1,6 @@
 """Lightweight static HTTP server for NeuralForge Cluster Admin VSCode Workbench SPA.
 
-Serves ui/static/ on port 8501 with /health check and dynamic /config.js.
+Serves ui/static/ on port 8501 with /health check, dynamic /config.js, and /api/ reverse proxy.
 """
 
 import argparse
@@ -11,16 +11,18 @@ import sys
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+from proxy_helper import build_runtime_config_js, forward_api_request
+
 try:
     from frontend import __version__ as UI_VERSION
 except Exception:
-    UI_VERSION = "3.2.8"
+    UI_VERSION = "3.2.9"
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
 class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
-    """Custom HTTP handler serving the VSCode Workbench SPA."""
+    """Custom HTTP handler serving the VSCode Workbench SPA and reverse-proxying /api/*."""
 
     def __init__(self, *args, **kwargs):
         """Initialize the HTTP request handler with the static directory.
@@ -38,63 +40,76 @@ class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
         self.send_header("Expires", "0")
         super().end_headers()
 
+    def _handle_api_proxy_or_reject(self, method: str) -> None:
+        """Forwards /api/* requests to FastAPI or returns 404 for non-API paths.
+
+        Args:
+            method: HTTP verb ('POST', 'PUT', 'DELETE', 'OPTIONS').
+        """
+        clean_path = self.path.split("?", 1)[0]
+        if clean_path.startswith("/api/"):
+            forward_api_request(self, method)
+            return
+        if method == "OPTIONS":
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.end_headers()
+            return
+        self.send_error(HTTPStatus.NOT_FOUND, f"Endpoint not found: {self.path}")
+
     def do_GET(self) -> None:  # noqa: N802
-        """Handle GET requests with health checks, config injection and SPA routing."""
-        # 1. Healthcheck endpoints (used by Docker and compose)
-        if self.path in ("/health", "/_stcore/health", "/api/health"):
+        """Handle GET requests with health checks, config injection, /api/ proxy, and SPA routing."""
+        clean_path = self.path.split("?", 1)[0]
+
+        if clean_path in ("/health", "/_stcore/health", "/api/health"):
+            payload = json.dumps({"status": "healthy", "service": "cluster_admin_ui", "version": UI_VERSION}).encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            payload = json.dumps({"status": "healthy", "service": "cluster_admin_ui", "version": UI_VERSION})
-            self.wfile.write(payload.encode("utf-8"))
+            self.wfile.write(payload)
             return
 
-        # 2. Dynamic runtime config (/config.js)
-        if self.path == "/config.js":
-            cluster_api_env = os.environ.get("CLUSTER_API_URL", "")
+        if clean_path == "/config.js":
+            js_bytes = build_runtime_config_js(UI_VERSION).encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/javascript")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(js_bytes)))
             self.end_headers()
-
-            # If CLUSTER_API_URL is the internal docker or k8s service name (e.g. cluster_admin_api:8001 or cluster-admin-api-svc:8001),
-            # the browser on the client machine won't resolve it directly. In that case, use relative / or window.location.hostname:8001.
-            js_content = f"""
-(function() {{
-  var envUrl = "{cluster_api_env}".trim();
-  var defaultHost = (window.location && window.location.hostname) ? window.location.hostname : "localhost";
-  var resolvedUrl = "http://" + defaultHost + ":8001";
-
-  if (envUrl && !envUrl.includes("cluster_admin_api") && !envUrl.includes("cluster-admin-api-svc")) {{
-    resolvedUrl = envUrl.replace(/\\/$/, "");
-  }} else if (window.location && (window.location.port === "" || window.location.port === "80" || window.location.port === "443")) {{
-    // Served behind Kubernetes Ingress on standard HTTP/HTTPS ports: use relative path
-    resolvedUrl = window.location.origin;
-  }}
-
-  window.__CLUSTER_CONFIG__ = {{
-    apiUrl: resolvedUrl,
-    version: "{UI_VERSION}"
-  }};
-}})();
-"""
-            self.wfile.write(js_content.strip().encode("utf-8"))
+            self.wfile.write(js_bytes)
             return
 
-        # 3. Static files & SPA fallback
-        clean_path = self.path.split("?")[0].lstrip("/")
-        file_path = os.path.join(STATIC_DIR, clean_path)
+        if clean_path.startswith("/api/"):
+            forward_api_request(self, "GET")
+            return
 
-        if not clean_path or not os.path.exists(file_path) or os.path.isdir(file_path):
-            if clean_path and not os.path.exists(file_path) and ("." in os.path.basename(clean_path)):
-                # Missing asset (e.g. missing .css or .png), return 404
+        rel_path = clean_path.lstrip("/")
+        file_path = os.path.join(STATIC_DIR, rel_path)
+        if not rel_path or not os.path.exists(file_path) or os.path.isdir(file_path):
+            if rel_path and not os.path.exists(file_path) and ("." in os.path.basename(rel_path)):
                 self.send_error(HTTPStatus.NOT_FOUND, f"File not found: {self.path}")
                 return
-            # Route to index.html for SPA routing
             self.path = "/index.html"
 
         super().do_GET()
+
+    def do_POST(self) -> None:  # noqa: N802
+        """Handle POST requests by reverse-proxying /api/* endpoints."""
+        self._handle_api_proxy_or_reject("POST")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        """Handle PUT requests by reverse-proxying /api/* endpoints."""
+        self._handle_api_proxy_or_reject("PUT")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        """Handle DELETE requests by reverse-proxying /api/* endpoints."""
+        self._handle_api_proxy_or_reject("DELETE")
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        """Handle OPTIONS preflight requests for /api/* and CORS."""
+        self._handle_api_proxy_or_reject("OPTIONS")
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         """Log HTTP requests to stdout.
@@ -119,8 +134,7 @@ def run_server(port: int = 8501, address: str = "0.0.0.0") -> None:
     mimetypes.add_type("application/javascript", ".js")
     mimetypes.add_type("image/svg+xml", ".svg")
 
-    server_address = (address, port)
-    httpd = ThreadingHTTPServer(server_address, WorkbenchHttpHandler)
+    httpd = ThreadingHTTPServer((address, port), WorkbenchHttpHandler)
     print(f"=== NeuralForge VSCode Workbench SPA v{UI_VERSION} ===")
     print(f"Serving static assets from: {STATIC_DIR}")
     print(f"Listening on: http://{address}:{port}")
@@ -136,5 +150,4 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=int(os.environ.get("STREAMLIT_PORT", 8501)), help="Port to bind")
     parser.add_argument("--address", type=str, default=os.environ.get("STREAMLIT_ADDRESS", "0.0.0.0"), help="Address to bind")
     args = parser.parse_args()
-
     run_server(port=args.port, address=args.address)
