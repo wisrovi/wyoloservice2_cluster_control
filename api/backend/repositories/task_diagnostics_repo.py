@@ -4,6 +4,7 @@ from datetime import datetime
 import json
 from typing import Any, Dict, List
 
+from .studies_metrics_helper import find_wyolo_keys, safe_json_loads
 from .study_comparison_repo import StudyComparisonRepoMixin
 
 
@@ -12,7 +13,14 @@ class TaskDiagnosticsRepoMixin(StudyComparisonRepoMixin):
 
     @staticmethod
     def _format_log_entry(raw_item: Any) -> str:
-        """Formats a raw Redis log item into a clean human-readable string."""
+        """Formats a raw Redis log item into a clean human-readable string.
+
+        Args:
+            raw_item: Raw bytes or string log entry from Redis list.
+
+        Returns:
+            str: Formatted log line string.
+        """
         text = raw_item.decode("utf-8", errors="ignore") if isinstance(raw_item, bytes) else str(raw_item)
         stripped = text.strip()
         if stripped.startswith("{"):
@@ -24,15 +32,16 @@ class TaskDiagnosticsRepoMixin(StudyComparisonRepoMixin):
                     ts = parsed.get("timestamp") or parsed.get("time") or ""
                     lvl = parsed.get("level") or "INFO"
                     msg = parsed.get("message") or parsed.get("msg") or parsed.get("line") or json.dumps(parsed)
-                    if ts:
-                        return f"[{ts}] [{lvl}] {msg}"
-                    return f"[{lvl}] {msg}"
+                    return f"[{ts}] [{lvl}] {msg}" if ts else f"[{lvl}] {msg}"
             except Exception:
                 pass
         return stripped
 
     def get_task_logs(self, study_id: str, limit: int = 200) -> List[str]:
         """Retrieves formatted stdout/stderr lines from a training run as plain strings.
+
+        Supports Redis ``list``, ``string`` (JSON array or newline-delimited text),
+        and ``hash`` representations of ``study:{study_id}:logs`` safely.
 
         Args:
             study_id: Unique study identifier.
@@ -42,10 +51,32 @@ class TaskDiagnosticsRepoMixin(StudyComparisonRepoMixin):
             List[str]: Formatted log lines (never raw dicts).
         """
         logs: List[str] = []
-        raw_logs = self.client.lrange(f"study:{study_id}:logs", 0, limit - 1)
-        if raw_logs:
-            for line in raw_logs:
+        log_key = f"study:{study_id}:logs"
+        raw_type = self.client.type(log_key) if hasattr(self.client, "type") else "list"
+        key_type = raw_type.decode("utf-8", errors="ignore") if isinstance(raw_type, bytes) else str(raw_type or "")
+
+        if key_type == "list":
+            raw_logs = self.client.lrange(log_key, 0, limit - 1)
+            for line in raw_logs or []:
                 logs.append(self._format_log_entry(line))
+        elif key_type == "string":
+            raw_val = self.client.get(log_key)
+            if raw_val:
+                text = raw_val.decode("utf-8", errors="ignore") if isinstance(raw_val, bytes) else str(raw_val)
+                parsed = safe_json_loads(text)
+                if isinstance(parsed, list):
+                    for item in parsed[-limit:]:
+                        logs.append(self._format_log_entry(item if not isinstance(item, dict) else json.dumps(item)))
+                elif isinstance(parsed, dict):
+                    logs.append(self._format_log_entry(json.dumps(parsed)))
+                else:
+                    for line in text.splitlines()[-limit:]:
+                        if line.strip():
+                            logs.append(self._format_log_entry(line))
+        elif key_type == "hash":
+            raw_hash = self.client.hgetall(log_key) or {}
+            for _, val in sorted(raw_hash.items(), key=lambda kv: str(kv[0]))[-limit:]:
+                logs.append(self._format_log_entry(val))
 
         if not logs:
             details = self.get_study_details(study_id)
@@ -60,9 +91,8 @@ class TaskDiagnosticsRepoMixin(StudyComparisonRepoMixin):
     def get_task_diagnostics(self, study_id: str) -> Dict[str, Any]:
         """Provides root cause analysis, error trace, and suggested remedies for a study.
 
-        Matches `TaskDiagnosticsResponse` DTO keys (`study_id`, `status`, `error`,
-        `root_cause`, `suggested_action`, `timestamp`) and checks both
-        `study:{study_id}:error` and `wyolo:errors:*:{study_id}:*`.
+        Checks both `study:{study_id}:error` and `wyolo:errors:*` (Hash or String)
+        via `read_wyolo_key`.
 
         Args:
             study_id: Unique study identifier.
@@ -70,37 +100,29 @@ class TaskDiagnosticsRepoMixin(StudyComparisonRepoMixin):
         Returns:
             Dict[str, Any]: Root cause diagnostic dictionary.
         """
+        details = self.get_study_details(study_id)
+        study_name = details.get("study_name") if details else None
+
         raw_err = self.client.get(f"study:{study_id}:error")
         if not raw_err:
-            try:
-                wyolo_err_keys = self.client.keys(f"wyolo:errors:*:{study_id}:*") or []
-                if wyolo_err_keys:
-                    raw_err = self.client.get(wyolo_err_keys[-1])
-            except Exception:
-                raw_err = None
+            err_keys = find_wyolo_keys(self.client, "wyolo:errors", study_id, study_name)
+            if err_keys:
+                raw_err = self.read_wyolo_key(err_keys[-1], "error")
 
         err_msg = ""
         err_ts = None
         if raw_err:
-            text = raw_err.decode("utf-8", errors="ignore") if isinstance(raw_err, bytes) else str(raw_err)
-            try:
-                err_data = json.loads(text)
-                if isinstance(err_data, dict):
-                    err_msg = str(
-                        err_data.get("message")
-                        or err_data.get("error")
-                        or err_data.get("traceback")
-                        or text
-                    )
-                    err_ts = err_data.get("timestamp")
-                else:
-                    err_msg = text
-            except Exception:
-                err_msg = text
+            err_data = safe_json_loads(raw_err)
+            err_msg = str(
+                err_data.get("message")
+                or err_data.get("error")
+                or err_data.get("detail")
+                or err_data.get("traceback")
+                or (raw_err.decode("utf-8", errors="ignore") if isinstance(raw_err, bytes) else str(raw_err))
+            )
+            err_ts = err_data.get("timestamp")
 
-        details = self.get_study_details(study_id)
         status = details.get("status") if details else ("failed" if err_msg else "unknown")
-
         root_cause = "None detected (Study completed, queued, or running nominally)"
         suggested_action = "No corrective action necessary."
         severity = "info"
