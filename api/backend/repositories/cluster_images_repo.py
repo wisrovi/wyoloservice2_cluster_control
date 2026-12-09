@@ -5,11 +5,12 @@ across worker invokers and triggering safe Docker pull broadcasts.
 """
 
 from datetime import datetime
-import hashlib
 import json
+import os
 from typing import Any, Dict
 
 from .base_repo import BaseRepository, get_celery_app
+from .k8s_api_helper import in_k8s_cluster, restart_prepull_daemonset
 
 class ClusterImagesRepositoryMixin(BaseRepository):
     """Repository mixin for cluster image versioning and broadcast pulls."""
@@ -51,8 +52,8 @@ class ClusterImagesRepositoryMixin(BaseRepository):
                     status = "synchronized"
             else:
                 tag = target_tag
-                digest = f"sha256:{hashlib.sha256(ip.encode()).hexdigest()[:12]}"
-                status = "synchronized"
+                digest = "pending"
+                status = "pending"
 
             if status == "synchronized" or tag == target_tag:
                 synced_count += 1
@@ -109,15 +110,11 @@ class ClusterImagesRepositoryMixin(BaseRepository):
                 "user": user,
             }
             self.client.set(f"invoker:{ip}:pull_signal", json.dumps(pull_payload), ex=300)
-            tag = target_image.split(":")[-1] if ":" in target_image else "latest"
-            self.client.set(
-                f"invoker:{ip}:image_status",
-                json.dumps({
-                    "image_tag": tag,
-                    "image_digest": f"sha256:{hashlib.sha256((ip + tag).encode()).hexdigest()[:12]}",
-                    "status": "synchronized",
-                    "updated_at": datetime.now().isoformat(),
-                }),
+
+        if in_k8s_cluster():
+            restart_prepull_daemonset(
+                os.getenv("K8S_NAMESPACE", "train-service"),
+                datetime.now().isoformat(),
             )
 
         try:
