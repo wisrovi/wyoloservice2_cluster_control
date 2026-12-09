@@ -4,8 +4,34 @@ from datetime import datetime
 import socket
 import time
 from typing import Any, Dict, List
+import urllib.request
 
+from backend.config import settings
 from backend.repositories.base_repo import get_celery_app
+
+
+def _probe_tcp(host: str, port: int, timeout: float = 0.8) -> tuple[bool, float | None]:
+    """Probe TCP socket reachability and round-trip latency in milliseconds."""
+    t0 = time.time()
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        ok = sock.connect_ex((host, port)) == 0
+        sock.close()
+        return ok, (round((time.time() - t0) * 1000, 2) if ok else None)
+    except Exception:
+        return False, None
+
+
+def _probe_minio_live(host: str, port: int = 23439) -> bool:
+    """Check MinIO S3 liveness endpoint on the control host."""
+    try:
+        req = urllib.request.Request(f"http://{host}:{port}/minio/health/live", method="GET")
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            return int(resp.status) == 200
+    except Exception:
+        return False
+
 
 class InvokersDiagnosticsRepoMixin:
     """Repository mixin for probing invoker connectivity, health, and smoke testing."""
@@ -22,6 +48,8 @@ class InvokersDiagnosticsRepoMixin:
         invokers = self.list_invokers()
         dispatched_nodes: List[str] = []
         results: List[Dict[str, Any]] = []
+        samba_ok, samba_ms = _probe_tcp(settings.CONTROL_HOST, 23449)
+        minio_ok = _probe_minio_live(settings.CONTROL_HOST, 23439)
 
         for inv in invokers:
             ip = inv.get("worker_ip")
@@ -31,10 +59,7 @@ class InvokersDiagnosticsRepoMixin:
 
             if status == "online":
                 dispatched_nodes.append(ip)
-                samba_ok = True
-                minio_ok = True
-                gpu_ok = True if "Unknown" not in gpu_model else False
-
+                gpu_ok = "Unknown" not in str(gpu_model)
                 results.append({
                     "worker_ip": ip,
                     "hostname": inv.get("hostname", ip),
@@ -43,7 +68,7 @@ class InvokersDiagnosticsRepoMixin:
                     "minio_reachable": minio_ok,
                     "gpu_allocated": gpu_ok,
                     "status": "healthy" if (samba_ok and minio_ok and gpu_ok) else "degraded",
-                    "latency_ms": 12.4,
+                    "latency_ms": samba_ms,
                 })
             else:
                 results.append({
@@ -125,6 +150,10 @@ class InvokersDiagnosticsRepoMixin:
         if celery_active and ssh_port_open:
             status = "healthy"
             summary = "Node fully operational: SSH interface reachable and Celery actively listening."
+            suggested_actions.append("No corrective action required.")
+        elif celery_active:
+            status = "healthy"
+            summary = "Node operational in Kubernetes/container mode: Celery actively listening (SSH port 22 closed)."
             suggested_actions.append("No corrective action required.")
         elif ssh_port_open and not celery_active:
             status = "celery_offline"
