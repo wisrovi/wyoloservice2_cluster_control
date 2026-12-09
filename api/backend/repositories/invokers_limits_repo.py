@@ -69,11 +69,10 @@ class InvokersLimitsRepoMixin(BaseRepository):
             pass
 
         node_detail = None
-        if hasattr(self, "get_invoker"):
-            try:
-                node_detail = self.get_invoker(worker_ip)
-            except Exception:
-                node_detail = None
+        try:
+            node_detail = self.get_invoker(worker_ip)  # type: ignore[attr-defined]
+        except Exception:
+            node_detail = None
 
         if node_detail:
             node_detail.setdefault("limits", {}).update(limits)
