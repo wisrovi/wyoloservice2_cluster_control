@@ -51,7 +51,7 @@ def get_celery_app() -> Celery:
 
 
 class BaseRepository:
-    """Foundational Redis repository providing connection handle."""
+    """Foundational Redis repository providing connection handle and safe key readers."""
 
     def __init__(self, client: Optional[Any] = None):
         """Initializes the repository with a Redis client.
@@ -60,6 +60,40 @@ class BaseRepository:
             client: Optional pre-configured Redis client instance.
         """
         self.client = client or get_redis_client()
+
+    def read_wyolo_key(self, key: Any, preferred_field: str = "results") -> Optional[bytes]:
+        """Reads a wyolo Redis key safely whether stored as a Hash or a String.
+
+        Prevents Redis WRONGTYPE errors on `wyolo:results:*`, `wyolo:errors:*`,
+        and `wyolo:request:*` keys written via `wredis.hash.RedisHashManager`.
+
+        Args:
+            key: Redis key name (str or bytes) to inspect.
+            preferred_field: Preferred hash field name ('results', 'error', 'config').
+
+        Returns:
+            Optional[bytes]: Raw UTF-8 encoded payload bytes, or None if missing.
+        """
+        try:
+            key_type = self.client.type(key)
+        except Exception:
+            key_type = None
+
+        t_str = key_type.decode("utf-8").lower() if isinstance(key_type, bytes) else str(key_type or "").lower()
+        if t_str == "hash":
+            val = self.client.hget(key, preferred_field)
+            if val is not None:
+                return val if isinstance(val, bytes) else str(val).encode("utf-8")
+            all_fields = self.client.hgetall(key) or {}
+            for first_val in all_fields.values():
+                return first_val if isinstance(first_val, bytes) else str(first_val).encode("utf-8")
+            return None
+        if t_str == "string":
+            val = self.client.get(key)
+            if val is None:
+                return None
+            return val if isinstance(val, bytes) else str(val).encode("utf-8")
+        return None
 
 
 BaseRedisRepository = BaseRepository
