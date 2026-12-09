@@ -3,13 +3,18 @@
 from typing import Any, Dict, List, Optional
 
 from .studies_details_repo import StudiesDetailsRepoMixin
+from .studies_metrics_helper import extract_study_id_from_wyolo_key
 
 
 class StudiesRepoMixin(StudiesDetailsRepoMixin):
     """Repository mixin for listing active tasks and querying historical training studies."""
 
     def list_active_tasks(self) -> List[Dict[str, Any]]:
-        """Returns all currently running training studies in the cluster."""
+        """Returns all currently running training studies in the cluster.
+
+        Returns:
+            List[Dict[str, Any]]: Active running studies sorted newest first.
+        """
         candidate_ids = set()
 
         for raw_id in self.client.smembers("cluster:active_tasks") or []:
@@ -17,24 +22,15 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
             if s_id:
                 candidate_ids.add(s_id)
 
-        for k in self.client.keys("study:*:active_trial") or []:
-            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
-            parts = k_str.split(":")
-            if len(parts) >= 2 and parts[1]:
-                candidate_ids.add(parts[1])
-
-        for k in self.client.keys("study:*:config") or []:
-            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
-            parts = k_str.split(":")
-            if len(parts) >= 2 and parts[1]:
-                candidate_ids.add(parts[1])
+        for pattern in ("study:*:active_trial", "study:*:config"):
+            for k in self.client.keys(pattern) or []:
+                k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+                parts = k_str.split(":")
+                if len(parts) >= 2 and parts[1]:
+                    candidate_ids.add(parts[1])
 
         tasks: List[Dict[str, Any]] = []
-        seen = set()
         for study_id in candidate_ids:
-            if study_id in seen:
-                continue
-            seen.add(study_id)
             details = self.get_study_details(study_id)
             if details and details.get("status") == "running":
                 tasks.append(details)
@@ -90,9 +86,21 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
         Returns:
             List[Dict[str, Any]]: Filtered historical studies sorted newest first.
         """
-        config_keys = self.client.keys("study:*:config") or []
+        study_ids: set[str] = set()
+        for k in (self.client.keys("study:*:config") or []):
+            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+            parts = k_str.split(":")
+            if len(parts) >= 2 and parts[1]:
+                study_ids.add(parts[1])
 
-        if not config_keys:
+        for pattern in ("wyolo:request:*", "wyolo:results:*", "wyolo:errors:*"):
+            for k in (self.client.keys(pattern) or []):
+                k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+                s_id = extract_study_id_from_wyolo_key(k_str)
+                if s_id:
+                    study_ids.add(s_id)
+
+        if not study_ids:
             synthetic_seeds = [
                 {
                     "study_id": "seed-seg-02",
@@ -108,6 +116,7 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
                     "current_epoch": 12,
                     "total_epochs": 100,
                     "epochs": 100,
+                    "epoch_progress": "12/100",
                     "total_trials": 1,
                     "progress_percent": 12.0,
                     "start_time": "2026-10-21 09:15:00",
@@ -129,6 +138,7 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
                     "current_epoch": 50,
                     "total_epochs": 50,
                     "epochs": 50,
+                    "epoch_progress": "50/50",
                     "total_trials": 1,
                     "progress_percent": 100.0,
                     "start_time": "2026-10-20 14:00:00",
@@ -137,25 +147,23 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
                     "performance": {"best_fitness": 0.9124, "current_loss": 0.021, "best_map50": 0.898, "eta_seconds": 0},
                 },
             ]
-            filtered_seeds = [
+            return [
                 s for s in synthetic_seeds
                 if self._study_matches_filters(s, search, author, worker_ip, status_filter)
-            ]
-            return filtered_seeds[:limit]
+            ][:limit]
 
         studies: List[Dict[str, Any]] = []
-        for k in config_keys:
-            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
-            parts = k_str.split(":")
-            if len(parts) < 2:
+        seen_canonical_ids: set[str] = set()
+        for s_id in study_ids:
+            details = self.get_study_details(s_id)
+            if not details:
                 continue
-            study_id = parts[1]
-            details = self.get_study_details(study_id)
-            if details and self._study_matches_filters(details, search, author, worker_ip, status_filter):
+            canon_id = str(details.get("study_id") or s_id)
+            if canon_id in seen_canonical_ids:
+                continue
+            seen_canonical_ids.add(canon_id)
+            if self._study_matches_filters(details, search, author, worker_ip, status_filter):
                 studies.append(details)
 
-        studies.sort(
-            key=lambda s: str(s.get("created_at") or s.get("start_time") or ""),
-            reverse=True,
-        )
+        studies.sort(key=lambda s: str(s.get("created_at") or s.get("start_time") or ""), reverse=True)
         return studies[:limit]
