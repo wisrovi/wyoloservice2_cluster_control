@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.9] - 2026-12-09
+
+### Fixed
+- **UI Reverse Proxy & K8s NodePort Resolution (`ui/server.py`, `ui/proxy_helper.py`, `ui/static/js/api.js`):** Added `/api/` reverse-proxy forwarding in `ui/server.py`, fixed `/config.js` query-string matching, and mapped K8s UI NodePort `:30851` to API NodePort `:30001`.
+- **Redis `WRONGTYPE` Hash Handling (`base_repo.py`, `studies_details_repo.py`, `studies_lifecycle_repo.py`, `task_diagnostics_repo.py`, `dlq_repo.py`):** Added type-aware `read_wyolo_key` helper so worker Hash keys (`wyolo:results:*`, `wyolo:errors:*`) are read via `HGET` instead of failing with `WRONGTYPE`.
+- **Progress, Dozzle `:8888`, Offline Invoker Detection & Real K8s/Storage/Dataset Probes:** Exposed `completed_trials` and `epoch_progress` in study details, fixed Dozzle port `:8888`, detected expired invoker heartbeats as `offline`, eliminated fake GPU PIDs and fake image SHA256 digests, implemented real Kubernetes pod/event/prepull API integration (`k8s_api_helper.py`), real Samba/MinIO health checks, delegated remote dataset validation to NeuralForgeAI API, fixed `history.js` `p.fitness.toFixed(4)` `TypeError`, and removed hardcoded HTML login credentials.
+
 ## [3.2.8] - 2026-12-01
 
 ### Fixed
