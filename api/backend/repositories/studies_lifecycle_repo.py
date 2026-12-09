@@ -5,6 +5,12 @@ import json
 from typing import Any, Dict, List
 
 from .base_repo import BaseRepository, get_celery_app
+from .studies_metrics_helper import (
+    OBJECTIVE_METRIC_KEYS,
+    extract_first_float,
+    find_wyolo_keys,
+    safe_json_loads,
+)
 
 
 class StudiesLifecycleRepoMixin(BaseRepository):
@@ -12,29 +18,31 @@ class StudiesLifecycleRepoMixin(BaseRepository):
 
     @staticmethod
     def _normalize_trial_entry(entry: Dict[str, Any], idx: int) -> Dict[str, Any]:
-        """Normalizes a trial metric entry so UI and API consumers have consistent keys."""
+        """Normalizes a trial metric entry so UI and API consumers have consistent keys.
+
+        Args:
+            entry: Raw trial dictionary.
+            idx: 1-based fallback trial index.
+
+        Returns:
+            Dict[str, Any]: Normalized Optuna trial metric dictionary.
+        """
         t_num = entry.get("trial_number") if entry.get("trial_number") is not None else entry.get("trial", idx)
-        val = (
-            entry.get("value")
-            if entry.get("value") is not None
-            else (
-                entry.get("fitness")
-                if entry.get("fitness") is not None
-                else entry.get("best_fitness", 0.0)
-            )
-        )
-        params = entry.get("params") if isinstance(entry.get("params"), dict) else {}
+        metrics = entry.get("metrics") if isinstance(entry.get("metrics"), dict) else {}
+        val = extract_first_float([entry, metrics], OBJECTIVE_METRIC_KEYS)
+        score = round(float(val), 4) if val is not None else 0.0
+        params = dict(entry.get("params")) if isinstance(entry.get("params"), dict) else {}
         if not params:
-            for pk in ("lr", "lr0", "batch_size", "batch", "imgsz", "optimizer"):
+            for pk in ("lr", "lr0", "batch_size", "batch", "imgsz", "optimizer", "weight_decay"):
                 if pk in entry and entry[pk] is not None:
                     params[pk] = entry[pk]
         state = str(entry.get("state") or entry.get("status") or "COMPLETE").upper()
         return {
             "trial": int(t_num),
             "trial_number": int(t_num),
-            "value": round(float(val), 4) if val is not None else 0.0,
-            "fitness": round(float(val), 4) if val is not None else 0.0,
-            "loss": round(float(entry.get("loss", 0.0) or 0.0), 4),
+            "value": score,
+            "fitness": score,
+            "loss": round(float(entry.get("loss") or metrics.get("loss") or 0.0), 4),
             "state": state,
             "params": params,
             "timestamp": entry.get("timestamp") or datetime.now().isoformat(),
@@ -44,7 +52,7 @@ class StudiesLifecycleRepoMixin(BaseRepository):
         """Returns Optuna trials metrics for hyperparameter optimization visualization.
 
         Reads `study:{study_id}:trials`, `study:{study_id}:progress`, and
-        `wyolo:results:*:{study_id}:*` from Redis.
+        `wyolo:results:*` (Hash or String) from Redis.
 
         Args:
             study_id: Unique study identifier.
@@ -53,11 +61,10 @@ class StudiesLifecycleRepoMixin(BaseRepository):
             List[Dict[str, Any]]: Normalized trial metric entries.
         """
         trials: List[Dict[str, Any]] = []
-
         raw_trials = self.client.get(f"study:{study_id}:trials")
         if raw_trials:
             try:
-                parsed = json.loads(raw_trials.decode("utf-8"))
+                parsed = json.loads(raw_trials.decode("utf-8") if isinstance(raw_trials, bytes) else str(raw_trials))
                 if isinstance(parsed, list):
                     for idx, item in enumerate(parsed, start=1):
                         if isinstance(item, dict):
@@ -66,70 +73,41 @@ class StudiesLifecycleRepoMixin(BaseRepository):
                 pass
 
         if not trials:
-            raw_prog = self.client.get(f"study:{study_id}:progress")
-            if raw_prog:
-                try:
-                    prog = json.loads(raw_prog.decode("utf-8"))
-                    if isinstance(prog, dict):
-                        if isinstance(prog.get("trials"), list):
-                            for idx, item in enumerate(prog["trials"], start=1):
-                                if isinstance(item, dict):
-                                    trials.append(self._normalize_trial_entry(item, idx))
-                        elif prog.get("metrics") or prog.get("best_fitness") is not None:
-                            metrics = prog.get("metrics") if isinstance(prog.get("metrics"), dict) else {}
-                            val = metrics.get("fitness") or metrics.get("map50") or prog.get("best_fitness") or 0.0
-                            trials.append(
-                                self._normalize_trial_entry(
-                                    {
-                                        "trial_number": prog.get("trial_number", 1) or 1,
-                                        "value": val,
-                                        "loss": metrics.get("loss", 0.0),
-                                        "state": "RUNNING" if prog.get("status") == "running" else "COMPLETE",
-                                        "params": prog.get("params") if isinstance(prog.get("params"), dict) else {},
-                                    },
-                                    1,
-                                )
-                            )
-                except Exception:
-                    pass
+            prog = safe_json_loads(self.client.get(f"study:{study_id}:progress"))
+            if isinstance(prog.get("trials"), list):
+                for idx, item in enumerate(prog["trials"], start=1):
+                    if isinstance(item, dict):
+                        trials.append(self._normalize_trial_entry(item, idx))
+            elif prog.get("metrics") or prog.get("best_fitness") is not None:
+                metrics = prog.get("metrics") if isinstance(prog.get("metrics"), dict) else {}
+                val = extract_first_float([metrics, prog], OBJECTIVE_METRIC_KEYS) or 0.0
+                trials.append(
+                    self._normalize_trial_entry(
+                        {
+                            "trial_number": prog.get("trial_number", 1) or 1,
+                            "value": val,
+                            "loss": metrics.get("loss", 0.0),
+                            "state": "RUNNING" if prog.get("status") == "running" else "COMPLETE",
+                            "params": prog.get("params") if isinstance(prog.get("params"), dict) else {},
+                        },
+                        1,
+                    )
+                )
 
         if not trials:
-            try:
-                res_keys = sorted(self.client.keys(f"wyolo:results:*:{study_id}:*") or [])
-                for idx, rk in enumerate(res_keys, start=1):
-                    raw_res = self.client.get(rk)
-                    if not raw_res:
-                        continue
-                    res_obj = json.loads(raw_res.decode("utf-8"))
-                    if isinstance(res_obj, dict):
-                        metrics = res_obj.get("metrics") if isinstance(res_obj.get("metrics"), dict) else {}
-                        val = (
-                            res_obj.get("value")
-                            or res_obj.get("fitness")
-                            or res_obj.get("best_fitness")
-                            or metrics.get("fitness")
-                            or metrics.get("map50")
-                            or 0.0
-                        )
-                        trials.append(
-                            self._normalize_trial_entry(
-                                {
-                                    "trial_number": res_obj.get("trial_number") or res_obj.get("trial") or idx,
-                                    "value": val,
-                                    "loss": res_obj.get("loss") or metrics.get("loss") or 0.0,
-                                    "state": res_obj.get("state") or "COMPLETE",
-                                    "params": res_obj.get("params") if isinstance(res_obj.get("params"), dict) else {},
-                                },
-                                idx,
-                            )
-                        )
-            except Exception:
-                pass
+            cfg = safe_json_loads(self.client.get(f"study:{study_id}:config"))
+            sweeper_cfg = cfg.get("sweeper") if isinstance(cfg.get("sweeper"), dict) else {}
+            study_name = cfg.get("study_name") or sweeper_cfg.get("study_name")
+            res_keys = find_wyolo_keys(self.client, "wyolo:results", study_id, study_name)
+            for idx, rk in enumerate(res_keys, start=1):
+                res_obj = safe_json_loads(self.read_wyolo_key(rk, "results"))
+                if res_obj:
+                    trials.append(self._normalize_trial_entry(res_obj, idx))
 
         return trials
 
     def cancel_study(self, study_id: str) -> bool:
-        """Sends abort signal to cancel a running study and mark state in Redis.
+        """Sends abort signal to cancel a running study and revokes active GPU trial tasks.
 
         Never sends `terminate=True` to manager orchestrator nodes (`NAS_Train_service`
         or `neuralforge-manager`), targeting only invoker workers.
@@ -138,17 +116,36 @@ class StudiesLifecycleRepoMixin(BaseRepository):
             study_id: Unique study identifier.
 
         Returns:
-            bool: True once cancellation signals have been written.
+            bool: True if study existed and cancellation signals were written, False otherwise.
         """
+        raw_trial = self.client.get(f"study:{study_id}:active_trial")
+        trial_data = safe_json_loads(raw_trial)
+        has_study = bool(
+            raw_trial
+            or self.client.exists(f"study:{study_id}:config")
+            or self.client.exists(f"study:{study_id}:progress")
+            or find_wyolo_keys(self.client, "wyolo:request", study_id)
+            or (study_id.encode("utf-8") in (self.client.smembers("cluster:active_tasks") or set()))
+        )
+        if not has_study:
+            return False
+
+        trial_task_id = str(
+            trial_data.get("task_id") or trial_data.get("trial_id") or trial_data.get("celery_task_id") or ""
+        ).strip()
+
         self.client.set(f"study:{study_id}:cancel", "1", ex=86400)
         self.client.set(f"wyolo:study:{study_id}:cancel", "1", ex=86400)
         self.client.set(f"study:{study_id}:cancelled", "1", ex=86400)
+        if trial_task_id:
+            self.client.set(f"wyolo:task:{trial_task_id}:cancel", "1", ex=86400)
+            self.client.set(f"task:{trial_task_id}:cancel", "1", ex=86400)
         self.client.delete(f"study:{study_id}:active_trial")
         self.client.srem("cluster:active_tasks", study_id)
 
         self.client.publish(
             "cluster:control:cancellations",
-            json.dumps({"action": "cancel", "study_id": study_id, "timestamp": datetime.now().isoformat()}),
+            json.dumps({"action": "cancel", "study_id": study_id, "task_id": trial_task_id or None, "timestamp": datetime.now().isoformat()}),
         )
 
         try:
@@ -162,15 +159,15 @@ class StudiesLifecycleRepoMixin(BaseRepository):
                 and "neuralforge-manager" not in w_name.lower()
                 and "managers" not in w_name.lower()
             ]
-            if invoker_destinations:
-                app.control.revoke(
-                    study_id,
-                    destination=invoker_destinations,
-                    terminate=True,
-                    signal="SIGTERM",
-                )
-            else:
-                app.control.revoke(study_id, terminate=False)
+            task_ids_to_revoke = [study_id]
+            if trial_task_id and trial_task_id != study_id:
+                task_ids_to_revoke.append(trial_task_id)
+
+            for tid in task_ids_to_revoke:
+                if invoker_destinations:
+                    app.control.revoke(tid, destination=invoker_destinations, terminate=True, signal="SIGTERM")
+                else:
+                    app.control.revoke(tid, terminate=False)
         except Exception:
             pass
 
