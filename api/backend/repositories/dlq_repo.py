@@ -1,150 +1,169 @@
-"""Dead Letter Queue (DLQ) Repository Mixin for NeuralForge Cluster Control.
-
-Provides methods for inspecting the Dead Letter Queue (DLQ) and retrying or
-purging quarantined tasks with fatal or repeated execution errors.
-"""
+"""Dead Letter Queue (DLQ) Repository Mixin for NeuralForge Cluster Control."""
 
 from datetime import datetime
 import json
 from typing import Any, Dict, List
 
+from . import base_repo
 from .base_repo import BaseRepository
+from .studies_metrics_helper import (
+    extract_study_id_from_wyolo_key,
+    find_wyolo_keys,
+    safe_json_loads,
+)
+
+FATAL_ERROR_TERMS = ("cuda", "out of memory", "oom", "nan loss", "fatal", "bus_error", "error", "exception")
 
 
 class DLQRepositoryMixin(BaseRepository):
     """Repository mixin for dead letter queue (DLQ) quarantine operations."""
 
     def _resolve_dlq_study_ids(self, task_id: str) -> List[str]:
-        """Resolves full study IDs matching an exact or `task-<prefix>` DLQ identifier."""
+        """Resolves full study IDs matching an exact or `task-<prefix>` DLQ identifier.
+
+        Args:
+            task_id: Exact study_id or `task-<prefix>` identifier.
+
+        Returns:
+            List[str]: Resolved candidate study IDs.
+        """
         candidates = {task_id}
         stripped = task_id[5:] if task_id.startswith("task-") else task_id
         if stripped:
             candidates.add(stripped)
 
-        try:
-            for raw_id in self.client.smembers("cluster:dlq:tasks") or []:
-                s_id = raw_id.decode("utf-8") if isinstance(raw_id, bytes) else str(raw_id)
-                if s_id == task_id or s_id == stripped or (stripped and s_id.startswith(stripped)):
-                    candidates.add(s_id)
-        except Exception:
-            pass
+        for raw_id in self.client.smembers("cluster:dlq:tasks") or []:
+            s_id = raw_id.decode("utf-8") if isinstance(raw_id, bytes) else str(raw_id)
+            if s_id in (task_id, stripped) or (stripped and s_id.startswith(stripped)):
+                candidates.add(s_id)
 
-        try:
-            for k in self.client.keys("study:*:error") or []:
-                k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
-                parts = k_str.split(":")
-                if len(parts) >= 2:
-                    s_id = parts[1]
-                    if s_id == task_id or s_id == stripped or (stripped and s_id.startswith(stripped)):
-                        candidates.add(s_id)
-        except Exception:
-            pass
+        for k in (self.client.keys("study:*:error") or []):
+            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+            parts = k_str.split(":")
+            if len(parts) >= 2 and (parts[1] in (task_id, stripped) or (stripped and parts[1].startswith(stripped))):
+                candidates.add(parts[1])
+
+        for k in (self.client.keys("wyolo:errors:*") or []):
+            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+            s_id = extract_study_id_from_wyolo_key(k_str)
+            if s_id and (s_id in (task_id, stripped) or (stripped and s_id.startswith(stripped))):
+                candidates.add(s_id)
 
         return list(candidates)
 
+    def _append_dlq_entry(
+        self,
+        quarantined: List[Dict[str, Any]],
+        seen_ids: set[str],
+        study_id: str,
+        err_data: Dict[str, Any],
+        dlq_ids: List[str],
+        force_include: bool = False,
+    ) -> None:
+        """Appends a normalized quarantined study record if not already seen."""
+        if not study_id or study_id in seen_ids:
+            return
+        err_msg = str(err_data.get("message") or err_data.get("error") or err_data.get("traceback") or "")
+        is_fatal = force_include or any(term in err_msg.lower() for term in FATAL_ERROR_TERMS)
+        if study_id not in dlq_ids and not is_fatal:
+            return
+        seen_ids.add(study_id)
+        try:
+            details = self.get_study_details(study_id) or {}
+        except Exception:
+            details = {}
+        quarantined.append({
+            "task_id": study_id,
+            "study_id": study_id,
+            "study_name": details.get("study_name") or study_id,
+            "failed_at": str(err_data.get("timestamp") or datetime.now().isoformat()),
+            "failure_count": int(err_data.get("failure_count", 1)),
+            "last_error": err_msg or "Fatal execution error",
+            "root_cause": str(err_data.get("code") or "WORKER_PIPELINE_FAILURE"),
+            "worker_ip": details.get("worker_ip") or "Unknown",
+            "original_queue": details.get("destination_node") or "wyolo_gpu_queue",
+        })
+
     def list_quarantined_tasks(self) -> Dict[str, Any]:
-        """Lists tasks in the Dead Letter Queue (quarantined due to repeat or fatal errors).
+        """Lists tasks in the Dead Letter Queue from `study:*:error`, `wyolo:errors:*`, and `cluster:dlq:tasks`.
 
         Returns:
-            Dict containing count and detailed metadata of quarantined tasks.
+            Dict[str, Any]: Count and detailed metadata of quarantined tasks.
         """
-        raw_dlq = self.client.smembers("cluster:dlq:tasks")
-        dlq_ids = [
-            (k.decode("utf-8") if isinstance(k, bytes) else str(k))
-            for k in (raw_dlq or [])
-        ]
-
-        error_keys = self.client.keys("study:*:error") or []
+        raw_dlq = self.client.smembers("cluster:dlq:tasks") or []
+        dlq_ids = [(k.decode("utf-8") if isinstance(k, bytes) else str(k)) for k in raw_dlq]
         quarantined: List[Dict[str, Any]] = []
-        seen_ids = set()
+        seen_ids: set[str] = set()
 
-        for k in error_keys:
+        for k in (self.client.keys("study:*:error") or []):
             k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
             study_id = k_str.split(":")[1]
-            raw_err = self.client.get(k)
-            try:
-                err_data = json.loads(raw_err.decode("utf-8") if isinstance(raw_err, bytes) else str(raw_err)) if raw_err else {}
-                if not isinstance(err_data, dict):
-                    err_data = {"message": str(err_data)}
-            except Exception:
-                err_data = {"message": raw_err.decode("utf-8", errors="ignore") if isinstance(raw_err, bytes) else str(raw_err)}
-            err_msg = str(err_data.get("message", ""))
+            err_data = safe_json_loads(self.client.get(k))
+            self._append_dlq_entry(quarantined, seen_ids, study_id, err_data, dlq_ids)
 
-            is_fatal = any(
-                term in err_msg.lower()
-                for term in [
-                    "cuda",
-                    "out of memory",
-                    "oom",
-                    "nan loss",
-                    "fatal",
-                    "bus_error",
-                ]
-            )
-            if study_id in dlq_ids or is_fatal:
-                seen_ids.add(study_id)
-                try:
-                    details = self.get_study_details(study_id) or {}
-                except Exception:
-                    details = {}
-                quarantined.append({
-                    "task_id": study_id,
-                    "study_id": study_id,
-                    "failed_at": err_data.get("timestamp", datetime.now().isoformat()),
-                    "failure_count": int(err_data.get("failure_count", 3)),
-                    "last_error": err_msg or "Fatal execution error",
-                    "root_cause": err_data.get("code", "CUDA_DEVICE_ASSERT"),
-                    "worker_ip": details.get("worker_ip") or "Unknown",
-                    "original_queue": details.get("destination_node") or "wyolo_gpu_queue",
-                })
+        for k in sorted(self.client.keys("wyolo:errors:*") or []):
+            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+            study_id = extract_study_id_from_wyolo_key(k_str)
+            if study_id:
+                err_data = safe_json_loads(self.read_wyolo_key(k_str, "error"))
+                self._append_dlq_entry(quarantined, seen_ids, study_id, err_data, dlq_ids, force_include=True)
 
         for study_id in dlq_ids:
-            if study_id in seen_ids:
-                continue
-            seen_ids.add(study_id)
-            try:
-                details = self.get_study_details(study_id) or {}
-            except Exception:
-                details = {}
-            quarantined.append({
-                "task_id": study_id,
-                "study_id": study_id,
-                "failed_at": datetime.now().isoformat(),
-                "failure_count": 3,
-                "last_error": "Quarantined in DLQ",
-                "root_cause": "DLQ_ISOLATED",
-                "worker_ip": details.get("worker_ip") or "Unknown",
-                "original_queue": details.get("destination_node") or "wyolo_gpu_queue",
-            })
+            self._append_dlq_entry(
+                quarantined,
+                seen_ids,
+                study_id,
+                {"message": "Quarantined in DLQ", "code": "DLQ_ISOLATED", "failure_count": 3},
+                dlq_ids,
+                force_include=True,
+            )
 
-        return {
-            "total_quarantined": len(quarantined),
-            "tasks": quarantined,
-        }
+        return {"total_quarantined": len(quarantined), "tasks": quarantined}
 
     def retry_quarantined_task(self, task_id: str, user: str = "admin") -> Dict[str, Any]:
-        """Removes a task from quarantine and clears its error flags for re-execution.
+        """Removes a task from quarantine, clears error flags, and re-dispatches its config via Celery.
 
         Args:
             task_id: Full study_id or `task-<prefix>` identifier.
             user: Operator identifier triggering the retry.
 
         Returns:
-            Dict reporting execution status and release acknowledgement.
+            Dict[str, Any]: Execution status and re-dispatch acknowledgement.
         """
         resolved_ids = self._resolve_dlq_study_ids(task_id)
+        redispatched = False
+
         for s_id in resolved_ids:
+            cfg = safe_json_loads(self.client.get(f"study:{s_id}:config"))
+            if not cfg:
+                req_keys = find_wyolo_keys(self.client, "wyolo:request", s_id)
+                if req_keys:
+                    cfg = safe_json_loads(self.read_wyolo_key(req_keys[-1], "config"))
+
             self.client.srem("cluster:dlq:tasks", s_id)
-            self.client.delete(f"study:{s_id}:error")
-            self.client.delete(f"study:{s_id}:cancelled")
-            self.client.delete(f"study:{s_id}:cancel")
-            self.client.delete(f"wyolo:study:{s_id}:cancel")
+            self.client.delete(f"study:{s_id}:error", f"study:{s_id}:cancelled", f"study:{s_id}:cancel", f"wyolo:study:{s_id}:cancel")
+            for ek in find_wyolo_keys(self.client, "wyolo:errors", s_id):
+                self.client.delete(ek)
+
+            if cfg:
+                cfg["study_id"] = cfg.get("study_id") or s_id
+                cfg["status"] = "queued"
+                sweeper_cfg = cfg.get("sweeper") if isinstance(cfg.get("sweeper"), dict) else {}
+                target_queue = str(cfg.get("target_queue") or cfg.get("worker_ip") or sweeper_cfg.get("target_worker_queue") or "gpus_medium")
+                self.client.set(f"study:{s_id}:config", json.dumps(cfg))
+                self.client.sadd("cluster:active_tasks", s_id)
+                try:
+                    app = base_repo.get_celery_app()
+                    app.send_task("tasks.train_on_gpu_simple", args=[cfg], queue=target_queue, task_id=s_id)
+                    redispatched = True
+                except Exception:
+                    pass
 
         try:
             self.log_admin_action(
                 action="retry_quarantined_task",
                 target=task_id,
-                details=f"Retried quarantined task {task_id} (resolved={resolved_ids})",
+                details=f"Retried quarantined task {task_id} (redispatched={redispatched})",
                 user=user,
             )
         except Exception:
@@ -153,7 +172,7 @@ class DLQRepositoryMixin(BaseRepository):
             "task_id": task_id,
             "action": "retry",
             "status": "success",
-            "message": f"Task {task_id} released from quarantine and scheduled for re-execution.",
+            "message": f"Task {task_id} released from quarantine and {'re-dispatched to Celery' if redispatched else 'cleared for execution'}.",
         }
 
     def purge_quarantined_task(self, task_id: str, user: str = "admin") -> Dict[str, Any]:
@@ -164,18 +183,22 @@ class DLQRepositoryMixin(BaseRepository):
             user: Operator identifier triggering the purge.
 
         Returns:
-            Dict reporting execution status and purge acknowledgement.
+            Dict[str, Any]: Execution status and purge acknowledgement.
         """
         resolved_ids = self._resolve_dlq_study_ids(task_id)
         for s_id in resolved_ids:
             self.client.srem("cluster:dlq:tasks", s_id)
             self.client.srem("cluster:active_tasks", s_id)
-            self.client.delete(f"study:{s_id}:error")
-            self.client.delete(f"study:{s_id}:config")
-            self.client.delete(f"study:{s_id}:active_trial")
-            self.client.delete(f"study:{s_id}:cancelled")
-            self.client.delete(f"study:{s_id}:cancel")
-            self.client.delete(f"wyolo:study:{s_id}:cancel")
+            self.client.delete(
+                f"study:{s_id}:error",
+                f"study:{s_id}:config",
+                f"study:{s_id}:active_trial",
+                f"study:{s_id}:cancelled",
+                f"study:{s_id}:cancel",
+                f"wyolo:study:{s_id}:cancel",
+            )
+            for ek in find_wyolo_keys(self.client, "wyolo:errors", s_id):
+                self.client.delete(ek)
 
         try:
             self.log_admin_action(
