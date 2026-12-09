@@ -2,13 +2,16 @@
 
 from datetime import datetime
 import json
+import os
 from typing import Any, Dict
+
+from .k8s_api_helper import delete_pod, get_pod_events, in_k8s_cluster, list_executor_pods
 
 class K8sRepoMixin:
     """Repository mixin for Kubernetes pod inspection, eviction, and Optuna sweeps."""
 
     def get_task_k8s_events(self, study_id: str) -> Dict[str, Any]:
-        """Retrieves or synthesizes Kubernetes pod lifecycle events for a study.
+        """Retrieves Kubernetes pod lifecycle events for a study, falling back to synthesized events outside K8s.
 
         Args:
             study_id: Unique study identification string.
@@ -24,6 +27,12 @@ class K8sRepoMixin:
         worker_ip = details.get("worker_ip")
         status = details.get("status", "unknown")
         start_time = details.get("start_time") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        phase = "Failed" if status == "failed" else ("Succeeded" if status == "completed" else "Running")
+
+        if in_k8s_cluster():
+            real_events = get_pod_events(os.getenv("K8S_NAMESPACE", "train-service"), pod_name)
+            if real_events:
+                return {"study_id": study_id, "pod_name": pod_name, "worker_ip": worker_ip, "phase": phase, "events": real_events, "total_events": len(real_events)}
 
         events = [
             {"type": "Normal", "reason": "Scheduled", "message": f"Successfully assigned {pod_name} to node {worker_ip or 'wyolo-node'}", "timestamp": start_time, "count": 1},
@@ -71,6 +80,9 @@ class K8sRepoMixin:
         if worker_ip and worker_ip != "cluster":
             self.client.set(f"invoker:{worker_ip}:kill_pod_signal", json.dumps(kill_payload), ex=300)
 
+        if in_k8s_cluster() and pod_name:
+            delete_pod(os.getenv("K8S_NAMESPACE", "train-service"), pod_name)
+
         self.client.set(f"study:{study_id}:cancel", "1", ex=86400)
         self.client.set(f"wyolo:study:{study_id}:cancel", "1", ex=86400)
         self.client.srem("cluster:active_tasks", study_id)
@@ -98,8 +110,17 @@ class K8sRepoMixin:
         Returns:
             Dict[str, Any]: Purge status report and count of targeted pods.
         """
-        error_keys = self.client.keys("study:*:error")
-        purged = [f"executor-pod-{ek.decode('utf-8').split(':')[1][:8]}" for ek in error_keys]
+        purged = []
+        if in_k8s_cluster():
+            ns = os.getenv("K8S_NAMESPACE", "train-service")
+            for pod in list_executor_pods(ns):
+                p_name = pod.get("metadata", {}).get("name", "")
+                p_phase = pod.get("status", {}).get("phase", "")
+                if p_phase in ("Succeeded", "Failed", "Unknown") and delete_pod(ns, p_name):
+                    purged.append(p_name)
+        if not purged:
+            error_keys = self.client.keys("study:*:error")
+            purged = [f"executor-pod-{ek.decode('utf-8').split(':')[1][:8]}" for ek in error_keys]
 
         purge_signal = {"timestamp": datetime.now().isoformat(), "requested_by": user, "action": "purge_stale_pods", "selector": "status.phase in (Failed, Evicted, Unknown)"}
         self.client.set("cluster:k8s:purge_signal", json.dumps(purge_signal), ex=300)
