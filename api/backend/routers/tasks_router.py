@@ -1,7 +1,7 @@
 """Task management and study execution router."""
 
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from backend.auth import get_current_user
 from backend.redis_client import ClusterRepository
@@ -102,8 +102,13 @@ async def cancel_study_task(
     """
     repo = ClusterRepository()
     success = repo.cancel_study(study_id)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to cancel study '{study_id}': study not found or not active.",
+        )
     return {
-        "status": "success" if success else "failed",
+        "status": "success",
         "study_id": study_id,
-        "message": f"Study {study_id} cancelled" if success else "Failed to cancel study",
+        "message": f"Study {study_id} cancelled",
     }
