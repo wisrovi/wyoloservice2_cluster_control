@@ -1,6 +1,6 @@
 /**
- * NeuralForge Cluster Admin v3.2.8 — REST Client
- * Communicates directly with FastAPI backend on :8001
+ * NeuralForge Cluster Admin v3.2.9 — REST Client
+ * Communicates with FastAPI backend directly or via UI reverse proxy
  */
 
 class ClusterApiClient {
@@ -14,8 +14,17 @@ class ClusterApiClient {
     if (window.__CLUSTER_CONFIG__ && window.__CLUSTER_CONFIG__.apiUrl) {
       return window.__CLUSTER_CONFIG__.apiUrl.replace(/\/$/, "");
     }
-    const hostname = window.location.hostname || "localhost";
-    return `http://${hostname}:8001`;
+    const protocol = (window.location && window.location.protocol) || "http:";
+    const hostname = (window.location && window.location.hostname) || "localhost";
+    const port = (window.location && window.location.port) ? String(window.location.port) : "";
+    if (port === "30851") {
+      return `${protocol}//${hostname}:30001`;
+    }
+    if (port === "" || port === "80" || port === "443") {
+      return window.location.origin;
+    }
+    const fallbackPort = (window.__CLUSTER_CONFIG__ && window.__CLUSTER_CONFIG__.apiPublicPort) || "8001";
+    return `${protocol}//${hostname}:${fallbackPort}`;
   }
 
   getToken() {
@@ -383,8 +392,15 @@ class ClusterApiClient {
     return this.request(`/api/v1/cluster/datasets/inspect?dataset_path=${encodeURIComponent(path)}`);
   }
 
-  async recommendNode(model = "yolov8n-cls.pt") {
-    return this.request(`/api/v1/cluster/recommend-node?model=${encodeURIComponent(model)}`);
+  async recommendNode(model = "yolov8n-cls.pt", minVramGb = null, batchSize = null) {
+    let url = `/api/v1/cluster/recommend-node?model=${encodeURIComponent(model)}`;
+    if (minVramGb !== null && minVramGb !== undefined) {
+      url += `&min_vram_gb=${encodeURIComponent(minVramGb)}`;
+    }
+    if (batchSize !== null && batchSize !== undefined) {
+      url += `&batch_size=${encodeURIComponent(batchSize)}`;
+    }
+    return this.request(url);
   }
 
   async estimateDuration(model = "yolov8n-cls.pt", epochs = 1, dataset = "/examples/") {
