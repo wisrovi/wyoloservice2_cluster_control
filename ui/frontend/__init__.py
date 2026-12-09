@@ -1,3 +1,3 @@
 """NeuralForge Cluster Admin - VSCode Workbench SPA UI Package."""
 
-__version__ = "3.2.8"
+__version__ = "3.2.9"
