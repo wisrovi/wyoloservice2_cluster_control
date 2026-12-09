@@ -2,9 +2,12 @@
 
 from datetime import datetime
 import json
+import socket
 import time
 from typing import Any, Dict
+import urllib.request
 
+from backend.config import settings
 from .cluster_finops_repo import ClusterFinopsRepoMixin
 
 class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
@@ -12,14 +15,19 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
 
     def get_cluster_storage(self) -> Dict[str, Any]:
         """Inspects Samba CIFS and MinIO S3 storage health and capacity."""
-        cifs_mount_online = True
         cifs_used_gb = 450.0
         cifs_total_gb = 2000.0
-        cifs_latency_ms = 4.2
-
         t0 = time.time()
-        raw_cache = self.client.get("cluster:storage:cifs_cache")
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(1.0)
+            cifs_mount_online = sock.connect_ex((settings.CONTROL_HOST, 23449)) == 0
+            sock.close()
+        except Exception:
+            cifs_mount_online = False
         cifs_latency_ms = round((time.time() - t0) * 1000, 2)
+
+        raw_cache = self.client.get("cluster:storage:cifs_cache")
         if raw_cache:
             try:
                 cifs_meta = json.loads(raw_cache.decode("utf-8"))
@@ -28,14 +36,17 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             except Exception:
                 pass
 
-        minio_online = True
         minio_used_gb = 85.4
         minio_total_gb = 1000.0
-        minio_latency_ms = 1.8
+        minio_endpoint = f"http://{settings.CONTROL_HOST}:23439"
+        t1 = time.time()
         try:
-            self.client.ping()
+            req = urllib.request.Request(f"{minio_endpoint}/minio/health/live", method="GET")
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                minio_online = int(resp.status) == 200
         except Exception:
             minio_online = False
+        minio_latency_ms = round((time.time() - t1) * 1000, 2)
 
         cifs_free = round(cifs_total_gb - cifs_used_gb, 1)
         cifs_percent = round((cifs_used_gb / cifs_total_gb) * 100.0, 1)
@@ -60,7 +71,7 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
         minio_buckets = [{
             "name": "train-service",
             "bucket_name": "train-service",
-            "endpoint": "http://192.168.1.200:9000",
+            "endpoint": minio_endpoint,
             "status": "healthy" if minio_online else "offline",
             "objects_count": 1420,
             "size_mb": round(minio_used_gb * 1024.0, 1),
@@ -80,7 +91,7 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             "cifs_samba": {
                 "status": "healthy" if cifs_mount_online else "offline",
                 "mount_point": "/mnt/datasets",
-                "share_path": "//192.168.1.200/share_samba/datasets",
+                "share_path": f"//{settings.CONTROL_HOST}/datasets",
                 "used_gb": cifs_used_gb,
                 "free_gb": cifs_free,
                 "total_gb": cifs_total_gb,
@@ -89,7 +100,7 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             },
             "minio_s3": {
                 "status": "healthy" if minio_online else "offline",
-                "endpoint": "http://192.168.1.200:9000",
+                "endpoint": minio_endpoint,
                 "bucket": "train-service",
                 "used_gb": minio_used_gb,
                 "free_gb": minio_free,
