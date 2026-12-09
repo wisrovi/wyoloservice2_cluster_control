@@ -466,8 +466,9 @@ window.ViewHistory = {
       const maxF = Math.max(...fitnessVals, minF + 0.01);
 
       const polyPoints = points.map((p, idx) => {
+        const val = Number(p.fitness ?? p.value ?? 0) || 0;
         const x = pad + (idx / Math.max(points.length - 1, 1)) * (width - 2 * pad);
-        const y = height - pad - ((p.fitness - minF) / (maxF - minF)) * (height - 2 * pad);
+        const y = height - pad - ((val - minF) / (maxF - minF)) * (height - 2 * pad);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       }).join(" ");
 
@@ -507,12 +508,13 @@ window.ViewHistory = {
 
               <!-- Points -->
               ${points.map((p, idx) => {
+                const val = Number(p.fitness ?? p.value ?? 0) || 0;
                 const x = pad + (idx / Math.max(points.length - 1, 1)) * (width - 2 * pad);
-                const y = height - pad - ((p.fitness - minF) / (maxF - minF)) * (height - 2 * pad);
+                const y = height - pad - ((val - minF) / (maxF - minF)) * (height - 2 * pad);
                 const isBest = idx === bestIdx;
                 return `
                   <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isBest ? 5 : 3}" fill="${isBest ? '#10B981' : '#007ACC'}">
-                    <title>Trial #${p.trial}: Fitness ${p.fitness.toFixed(4)}</title>
+                    <title>Trial #${p.trial ?? p.trial_number ?? idx}: Fitness ${val.toFixed(4)}</title>
                   </circle>
                 `;
               }).join("")}
