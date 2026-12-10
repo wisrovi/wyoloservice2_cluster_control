@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/workbench.css?v=3.2.8">
+  <link rel="stylesheet" href="/css/workbench.css?v=3.3.0">
   <script src="/config.js"></script>
 </head>
 <body>
@@ -16,7 +16,7 @@
     <!-- ======================================================================
          1. MODERN ENTERPRISE SIDEBAR (Left - 250px)
          ====================================================================== -->
-    <aside class="app-sidebar">
+    <aside class="app-sidebar" id="app-sidebar">
       <!-- Brand & Version -->
       <div class="sidebar-brand" onclick="window.workbench.switchView('overview')" title="NeuralForge AI Cluster Control">
         <div class="brand-gem">
@@ -24,9 +24,9 @@
         </div>
         <div class="brand-meta">
           <span class="brand-title">NeuralForge</span>
-          <span class="brand-subtitle">AI Cluster Control</span>
+          <span class="brand-subtitle">Mission Control</span>
         </div>
-        <span class="brand-pill">v3.2.8</span>
+        <span class="brand-pill">v3.3.0</span>
       </div>
 
       <!-- Grouped Sidebar Navigation -->
@@ -38,13 +38,13 @@
       <div class="sidebar-footer">
         <div class="cluster-status-box">
           <div class="status-box-header">
-            <span class="pulse-dot"></span>
+            <span class="pulse-dot" id="sidebar-pulse-dot"></span>
             <span class="status-box-title" id="status-health">Cluster Healthy</span>
           </div>
           <div class="status-box-metrics">
-            <span>⚡ 22 GPUs</span>
+            <span id="sidebar-gpus-count">⚡ -- GPUs</span>
             <span>•</span>
-            <span>12 Invokers</span>
+            <span id="sidebar-invokers-count">-- Invokers</span>
           </div>
         </div>
       </div>
@@ -57,6 +57,9 @@
       <!-- Top Header (56px) -->
       <header class="app-header">
         <div class="header-left">
+          <button class="action-btn icon-only mobile-menu-btn" id="mobile-menu-btn" onclick="window.workbench.toggleMobileSidebar()" title="Menú de Navegación">
+            ☰
+          </button>
           <div class="header-breadcrumbs">
             <span class="crumb-root">Cluster</span>
             <span class="crumb-sep">/</span>
@@ -67,30 +70,42 @@
         </div>
 
         <div class="header-center">
-          <div class="command-search-bar" onclick="window.workbench.toggleCommandPalette()" title="Buscar vistas, comandos y nodos (Ctrl+P / Ctrl+K)">
+          <div class="command-search-bar" onclick="window.workbench.toggleCommandPalette()" title="Buscar vistas, comandos y nodos (Ctrl+K / Ctrl+P)">
             <svg class="search-svg" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" />
             </svg>
             <span class="search-text">Buscar vistas, comandos, nodos...</span>
-            <span class="search-shortcut"><kbd>Ctrl</kbd><kbd>P</kbd></span>
+            <span class="search-shortcut"><kbd>Ctrl</kbd><kbd>K</kbd></span>
           </div>
         </div>
 
         <div class="header-right">
           <button class="action-btn primary" onclick="window.workbench.switchView('dispatch')" title="Iniciar nuevo entrenamiento rápido">
-            <span>🚀</span> Quick Launch
+            <span>🚀</span> <span class="hide-sm">Quick Launch</span>
           </button>
 
           <button class="action-btn secondary" onclick="window.workbench.toggleBottomPanel()" title="Alternar panel de Terminal / Logs (Ctrl+J)">
             <svg viewBox="0 0 20 20" fill="currentColor" style="width: 14px; height: 14px;">
               <path fill-rule="evenodd" d="M2 5a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V5zm3.293 1.293a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 01-1.414-1.414L7.586 10 5.293 7.707a1 1 0 010-1.414zM11 12a1 1 0 100 2h3a1 1 0 100-2h-3z" clip-rule="evenodd" />
             </svg>
-            <span>Logs</span>
+            <span class="hide-sm">Logs</span>
+          </button>
+
+          <button class="action-btn icon-only" id="theme-toggle-btn" onclick="window.workbench.toggleTheme()" title="Alternar Tema Oscuro / Claro">
+            🌙
+          </button>
+
+          <button class="action-btn icon-only" id="wallboard-toggle-btn" onclick="window.workbench.toggleWallboard()" title="Modo Wallboard / NOC (Ctrl+Shift+W)">
+            🖥️
+          </button>
+
+          <button class="action-btn icon-only" onclick="window.workbench.toggleShortcutsModal()" title="Atajos de Teclado (?)">
+            ❓
           </button>
 
           <div class="user-pill" title="Operador Autenticado">
-            <div class="user-avatar-circle">W</div>
-            <span class="user-name-text">wisrovi</span>
+            <div class="user-avatar-circle" id="header-avatar">O</div>
+            <span class="user-name-text" id="header-username">operator</span>
           </div>
 
           <button class="action-btn icon-only" onclick="window.workbench.logout()" title="Cerrar Sesión Segura">
@@ -132,13 +147,21 @@
       <!-- Statusbar -->
       <footer class="part-statusbar">
         <div class="statusbar-left">
-          <div class="statusbar-item" id="status-latency" title="Latencia WebSocket / API">
+          <div class="statusbar-item" id="status-latency" title="Latencia API / SSE">
             <span>⚡</span>
             <span>0ms Latency</span>
           </div>
-          <div class="statusbar-item" title="Infraestructura K8s & Redis">
-            <span>🌐</span>
-            <span>K8s train-service / Redis :23437</span>
+          <div class="statusbar-item" id="dep-sse" title="Telemetría en tiempo real (SSE)">
+            <span>📡</span>
+            <span>SSE: Conectando</span>
+          </div>
+          <div class="statusbar-item" id="dep-redis" title="Broker Redis">
+            <span>🗄️</span>
+            <span>Redis: --</span>
+          </div>
+          <div class="statusbar-item" id="dep-watchdog" title="Watchdog Salud Nodos">
+            <span>🛡️</span>
+            <span>Watchdog: --</span>
           </div>
         </div>
         <div class="statusbar-right">
@@ -147,10 +170,55 @@
             <span>API :8001</span>
           </div>
           <div class="statusbar-item" title="Versión de Arquitectura">
-            <span>NeuralForge OS v3.2.8</span>
+            <span>NeuralForge Mission Control v3.3.0</span>
           </div>
         </div>
       </footer>
+    </div>
+  </div>
+
+  <!-- Floating Wallboard Exit Button -->
+  <button class="wallboard-exit-btn" id="wallboard-exit-btn" onclick="window.workbench.toggleWallboard()" title="Salir del modo Wallboard (Esc / Ctrl+Shift+W)">
+    ✕ Salir Wallboard NOC
+  </button>
+
+  <!-- Toast Notifications Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Safety Guard 2-Step Confirmation Modal -->
+  <div class="palette-overlay" id="safety-guard-modal" style="z-index: 6500;">
+    <div class="safety-modal-card">
+      <div class="safety-modal-header">
+        <span id="safety-modal-title">⚠️ Confirmación de Seguridad</span>
+        <button class="panel-tool-btn" onclick="window.workbench.closeSafetyModal()">✕</button>
+      </div>
+      <p class="safety-modal-desc" id="safety-modal-desc"></p>
+      <div class="form-group" id="safety-confirm-input-wrap" style="margin-top: 12px;">
+        <label class="form-label" id="safety-confirm-label">Escribe <code>CONFIRM</code> para continuar:</label>
+        <input type="text" id="safety-confirm-input" class="form-control" autocomplete="off">
+      </div>
+      <div class="safety-modal-actions">
+        <button class="btn btn-secondary" onclick="window.workbench.closeSafetyModal()">Cancelar</button>
+        <button class="btn btn-danger" id="safety-confirm-btn">Ejecutar Acción</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Cheat-Sheet Modal (?) -->
+  <div class="palette-overlay" id="shortcuts-modal" style="z-index: 6400;">
+    <div class="safety-modal-card" style="width: 520px;">
+      <div class="safety-modal-header">
+        <span>⌨️ Atajos de Teclado — Mission Control</span>
+        <button class="panel-tool-btn" onclick="window.workbench.toggleShortcutsModal(false)">✕</button>
+      </div>
+      <div class="shortcuts-grid">
+        <div class="shortcut-row"><span>Paleta de Comandos</span><span><kbd>Ctrl</kbd> + <kbd>K</kbd> / <kbd>Ctrl</kbd> + <kbd>P</kbd></span></div>
+        <div class="shortcut-row"><span>Panel Terminal / Logs</span><span><kbd>Ctrl</kbd> + <kbd>J</kbd></span></div>
+        <div class="shortcut-row"><span>Modo Wallboard / NOC</span><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></span></div>
+        <div class="shortcut-row"><span>Refrescar Vista Actual</span><span><kbd>R</kbd> (fuera de inputs)</span></div>
+        <div class="shortcut-row"><span>Mostrar Atajos</span><span><kbd>?</kbd></span></div>
+        <div class="shortcut-row"><span>Cerrar Modales / Menús</span><span><kbd>Esc</kbd></span></div>
+      </div>
     </div>
   </div>
 
@@ -203,18 +271,18 @@
   </div>
 
   <!-- Scripts -->
-  <script src="/js/api.js?v=3.2.9"></script>
-  <script src="/js/views/overview.js?v=3.2.9"></script>
-  <script src="/js/views/nodes.js?v=3.2.9"></script>
-  <script src="/js/views/storage.js?v=3.2.9"></script>
-  <script src="/js/views/dispatch.js?v=3.2.9"></script>
-  <script src="/js/views/tasks.js?v=3.2.8"></script>
-  <script src="/js/views/history.js?v=3.2.8"></script>
-  <script src="/js/views/benchmarks.js?v=3.2.8"></script>
-  <script src="/js/views/finops.js?v=3.2.8"></script>
-  <script src="/js/views/capabilities.js?v=3.2.8"></script>
-  <script src="/js/views/audit.js?v=3.2.8"></script>
-  <script src="/js/views/settings.js?v=3.2.8"></script>
-  <script src="/js/app.js?v=3.2.8"></script>
+  <script src="/js/api.js?v=3.3.0"></script>
+  <script src="/js/views/overview.js?v=3.3.0"></script>
+  <script src="/js/views/nodes.js?v=3.3.0"></script>
+  <script src="/js/views/storage.js?v=3.3.0"></script>
+  <script src="/js/views/dispatch.js?v=3.3.0"></script>
+  <script src="/js/views/tasks.js?v=3.3.0"></script>
+  <script src="/js/views/history.js?v=3.3.0"></script>
+  <script src="/js/views/benchmarks.js?v=3.3.0"></script>
+  <script src="/js/views/finops.js?v=3.3.0"></script>
+  <script src="/js/views/capabilities.js?v=3.3.0"></script>
+  <script src="/js/views/audit.js?v=3.3.0"></script>
+  <script src="/js/views/settings.js?v=3.3.0"></script>
+  <script src="/js/app.js?v=3.3.0"></script>
 </body>
 </html>
