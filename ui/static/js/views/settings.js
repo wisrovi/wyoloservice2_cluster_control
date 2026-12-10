@@ -344,17 +344,24 @@ window.ViewSettings = {
   },
 
   async purgeStaleStudies() {
-    if (!confirm("Are you sure you want to PURGE all stale and failed study temporary keys from Redis?")) return;
-    window.workbench.logTerminal("WARN", "Purging stale failed studies from Redis...");
-    try {
-      const res = await window.apiClient.purgeHousekeeping();
-      window.workbench.logTerminal("SUCCESS", `Purge completed: ${res.message || 'Done'}`);
-      alert(`Housekeeping completed: ${res.message || 'Stale records purged'}`);
-      await this.load();
-    } catch (e) {
-      window.workbench.logTerminal("ERROR", `Purge error: ${e.message}`);
-      alert(`Purge failed: ${e.message}`);
-    }
+    window.workbench.confirmSafetyAction({
+      title: "🧹 Purgar Estudios Obsoletos en Redis",
+      description: "Se eliminarán permanentemente los registros temporales huérfanos y estudios fallidos obsoletos en Redis.",
+      confirmWord: "PURGE",
+      actionLabel: "Purgar Redis",
+      onConfirm: async () => {
+        window.workbench.logTerminal("WARN", "Purging stale failed studies from Redis...");
+        try {
+          const res = await window.apiClient.purgeHousekeeping();
+          window.workbench.logTerminal("SUCCESS", `Purge completed: ${res.message || 'Done'}`);
+          window.workbench.showToast("Housekeeping completado", res.message || "Registros obsoletos purgables eliminados.", "success");
+          await this.load();
+        } catch (e) {
+          window.workbench.logTerminal("ERROR", `Purge error: ${e.message}`);
+          window.workbench.showToast("Error en Purge", e.message, "error");
+        }
+      },
+    });
   },
 
   async saveWebhook() {
