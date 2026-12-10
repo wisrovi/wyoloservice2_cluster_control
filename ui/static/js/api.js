@@ -465,6 +465,16 @@ class ClusterApiClient {
       body: JSON.stringify({ rate_eur_per_kwh: rateEur }),
     });
   }
+
+  async getClusterTopology() {
+    return this.request("/api/v1/cluster/topology");
+  }
+
+  getStreamUrl() {
+    const token = this.getToken();
+    if (!token) return null;
+    return `${this.baseUrl}/api/v1/cluster/stream?token=${encodeURIComponent(token)}`;
+  }
 }
 
 window.apiClient = new ClusterApiClient();
