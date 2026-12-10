@@ -1,8 +1,14 @@
 """Cluster overview endpoints."""
 
-from fastapi import APIRouter, Depends, Query
+import asyncio
+import json
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+import jwt
 
 from backend.auth import get_current_user
+from backend.config import settings
 from backend.redis_client import ClusterRepository
 from backend.routers.governance_router import router as governance_router
 from backend.routers.storage_finops_router import router as storage_finops_router
@@ -188,3 +194,126 @@ async def get_workload_trends(current_user: str = Depends(get_current_user)):
     """
     repo = ClusterRepository()
     return repo.get_workload_trends()
+
+
+@router.get("/topology")
+async def get_cluster_topology(current_user: str = Depends(get_current_user)):
+    """Returns a structured topology graph of Control Plane, Redis, Invokers, and Active Executors.
+
+    Args:
+        current_user: Current authenticated operator.
+
+    Returns:
+        dict: Nodes and edges describing live cluster topology.
+    """
+    repo = ClusterRepository()
+    invokers, health = await asyncio.gather(
+        asyncio.to_thread(repo.list_invokers),
+        asyncio.to_thread(repo.get_cluster_health),
+    )
+
+    nodes = [
+        {"id": "manager", "label": "Manager / Control", "type": "control", "status": "online"},
+        {
+            "id": "redis",
+            "label": f"Redis Broker ({health.get('redis_latency_ms', 0)}ms)",
+            "type": "broker",
+            "status": "online" if health.get("redis_connected", True) else "offline",
+        },
+        {"id": "storage", "label": "MinIO S3 & CIFS", "type": "storage", "status": "online"},
+    ]
+    edges = [
+        {"from": "manager", "to": "redis", "label": "Celery AMQP/Redis"},
+        {"from": "manager", "to": "storage", "label": "Artifacts & Datasets"},
+    ]
+
+    for inv in invokers:
+        ip = inv.get("ip") or inv.get("worker_ip") or "unknown"
+        hostname = inv.get("hostname") or ip
+        pause_state = inv.get("pause_state") or ""
+        state = inv.get("status", "online")
+        if inv.get("draining") or pause_state == "draining":
+            state = "draining"
+        elif inv.get("paused") or "pause" in pause_state:
+            state = "paused"
+        physical = inv.get("physical") or {}
+        node_id = f"inv:{ip}"
+        nodes.append({
+            "id": node_id,
+            "label": hostname,
+            "ip": ip,
+            "gpu": physical.get("gpu_model") or inv.get("gpu_model") or inv.get("gpu_name") or "GPU",
+            "vram_pct": physical.get("gpu_compute_util_pct") if physical.get("gpu_compute_util_pct") is not None else inv.get("gpu_utilization", 0),
+            "temp_c": physical.get("gpu_temp_c") if physical.get("gpu_temp_c") is not None else inv.get("gpu_temp", 0),
+            "type": "invoker",
+            "status": state,
+        })
+        edges.append({"from": "redis", "to": node_id, "label": "Tasks"})
+
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "summary": {
+            "total_invokers": len(invokers),
+            "online_invokers": sum(1 for n in nodes if n["type"] == "invoker" and n["status"] == "online"),
+            "redis_latency_ms": health.get("redis_latency_ms", 0),
+        },
+    }
+
+
+@router.get("/stream")
+async def stream_cluster_telemetry(
+    token: str = Query(..., description="JWT access token for EventSource SSE authentication"),
+    once: bool = Query(False, description="Emit a single snapshot and close (useful for testing)"),
+):
+    """Streams real-time cluster overview and health snapshots over Server-Sent Events (SSE).
+
+    Args:
+        token: Bearer JWT passed via query string because browser EventSource lacks custom headers.
+        once: When True, yields one telemetry frame and terminates cleanly.
+
+    Returns:
+        StreamingResponse: text/event-stream feed of cluster state.
+    """
+    try:
+        payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        if not payload.get("sub"):
+            raise ValueError("Missing subject")
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired SSE token",
+        )
+
+    async def event_generator():
+        repo = ClusterRepository()
+        while True:
+            invokers, health = await asyncio.gather(
+                asyncio.to_thread(repo.list_invokers),
+                asyncio.to_thread(repo.get_cluster_health),
+            )
+            overview = {
+                "total_nodes": len(invokers),
+                "total_invokers": len(invokers),
+                "total_gpus": sum((i.get("physical") or {}).get("gpu_count", 1) for i in invokers),
+                "online_nodes": sum(1 for i in invokers if i.get("status") == "online"),
+            }
+            snapshot = {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "overview": overview,
+                "health": health,
+            }
+            yield f"event: telemetry\ndata: {json.dumps(snapshot, default=str)}\n\n"
+            if once:
+                break
+            await asyncio.sleep(10)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
