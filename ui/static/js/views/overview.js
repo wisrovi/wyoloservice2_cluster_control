@@ -29,6 +29,9 @@ window.ViewOverview = {
         </div>
       </div>
 
+      <!-- Proactive Anomaly Alert Banner -->
+      <div id="overview-alerts-banner" style="display:none;"></div>
+
       <!-- Top KPI Metrics Cards -->
       <div class="metrics-ribbon" id="overview-ribbon">
         <div class="metric-card">
@@ -60,6 +63,17 @@ window.ViewOverview = {
           <div class="metric-label">Queued Backlog</div>
           <div class="metric-value" id="metric-queued" style="color: #F59E0B;">--</div>
           <div class="metric-sub" id="metric-queued-sub">Pending in Celery</div>
+        </div>
+      </div>
+
+      <!-- Live Topology Fabric -->
+      <div class="card-section" style="margin-bottom: 16px;">
+        <div class="card-title">
+          <span>🕸️ Live Cluster Topology Fabric (Manager → Redis → Invokers)</span>
+          <span class="badge badge-blue" id="topology-summary-badge">Syncing...</span>
+        </div>
+        <div class="topology-grid" id="overview-topology-grid">
+          <div style="font-size: 12px; color: var(--text-muted);">Cargando topología en vivo...</div>
         </div>
       </div>
 
@@ -308,6 +322,59 @@ window.ViewOverview = {
       document.getElementById("metric-gpus").textContent = totalGpus;
       document.getElementById("metric-gpus-sub").textContent = `${totalGpus} Accelerators`;
       document.getElementById("metric-active").textContent = activeCount;
+
+      // Proactive Alerts Banner
+      const alerts = [];
+      const hotNodes = nodes.filter(n => (n.nvml?.gpu_temp || n.gpu_temp || 0) >= 85);
+      if (hotNodes.length) {
+        alerts.push(`🔥 Temperatura crítica (>=85°C) en ${hotNodes.map(n => n.hostname || n.ip).join(", ")}`);
+      }
+      const offlineCount = nodes.filter(n => n.status && n.status !== "online").length;
+      if (offlineCount > 0) {
+        alerts.push(`⚠️ ${offlineCount} nodo(s) fuera de línea detectados`);
+      }
+      if ((overview.queued_tasks_count || 0) > 0 && activeNodes === 0) {
+        alerts.push(`⏳ Hay ${overview.queued_tasks_count} tareas en cola sin invokers activos`);
+      }
+      const alertBanner = document.getElementById("overview-alerts-banner");
+      if (alertBanner) {
+        if (alerts.length) {
+          alertBanner.style.display = "flex";
+          alertBanner.className = `alert-banner ${hotNodes.length ? "critical" : ""}`;
+          alertBanner.innerHTML = `<div><strong>Alertas Proactivas:</strong> ${escapeHtml(alerts.join("  •  "))}</div><button class="btn btn-sm btn-secondary" onclick="window.workbench.switchView('nodes')">Inspeccionar Nodos</button>`;
+        } else {
+          alertBanner.style.display = "none";
+        }
+      }
+
+      // Live Topology Graph
+      try {
+        const topo = await window.apiClient.getClusterTopology();
+        const topoGrid = document.getElementById("overview-topology-grid");
+        const topoBadge = document.getElementById("topology-summary-badge");
+        if (topoBadge && topo.summary) {
+          topoBadge.textContent = `${topo.summary.total_invokers} Invokers · ${topo.summary.redis_latency_ms}ms Redis`;
+        }
+        if (topoGrid && Array.isArray(topo.nodes)) {
+          topoGrid.innerHTML = topo.nodes.map(tn => {
+            const st = tn.status || "online";
+            const badgeCls = st === "online" ? "badge-green" : st === "paused" ? "badge-yellow" : st === "draining" ? "badge-blue" : "badge-red";
+            const meta = tn.type === "invoker"
+              ? `${escapeHtml(tn.gpu || "GPU")} · ${tn.vram_pct ?? 0}% · ${tn.temp_c ?? "--"}°C`
+              : escapeHtml(tn.type.toUpperCase());
+            const clickAttr = tn.type === "invoker" ? `onclick="window.workbench.switchView('nodes')" style="cursor:pointer;"` : "";
+            return `
+              <div class="topology-node ${escapeHtml(st)}" ${clickAttr}>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong style="color:var(--text-bright);">${escapeHtml(tn.label)}</strong>
+                  <span class="badge ${badgeCls}">${escapeHtml(st.toUpperCase())}</span>
+                </div>
+                <div style="color:var(--text-secondary);font-family:var(--font-mono);font-size:10.5px;">${meta}</div>
+              </div>
+            `;
+          }).join("");
+        }
+      } catch (_) {}
 
       // 1. Render Active Tasks
       const activeBadge = document.getElementById("active-workloads-badge");
