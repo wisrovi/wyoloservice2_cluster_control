@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-12-10
+
+### Added
+- **Mission Control v3.3.0 Workbench Redesign (`ui/static/`):** Unified versioning (`v3.3.0`), dynamic sidebar & operator identity badges, live statusbar dependency indicators (Redis, Watchdog, SSE), Dark/Light theme persistence (`[data-theme="light"]`), Wallboard/NOC fullscreen mode (`Ctrl+Shift+W`), keyboard shortcuts cheat-sheet (`?`), `Ctrl+K` command palette trigger, URL hash deep-linking (`#overview`, `#nodes`, etc.), non-blocking toast stack, 2-step Safety Guard confirmation modal (`confirmSafetyAction`), and responsive mobile drawer navigation.
+- **Real-Time SSE Telemetry & Live Cluster Topology (`overview_router.py`, `overview.js`):** Added `GET /api/v1/cluster/stream` Server-Sent Events endpoint and `GET /api/v1/cluster/topology` graph endpoint powering the new Live Cluster Topology Fabric and proactive thermal/offline/queue anomaly alerts.
+- **Bento Node Cards, Audit CSV Export & Auth Hardening (`nodes.js`, `audit.js`, `auth_router.py`, `reset_admin.py`):** Added switchable Bento Card Grid / Table view in Nodes, live text filtering and CSV export in Audit & Security, sliding-window rate limiting on `/api/v1/auth/login` with Redis audit event logging, and `python -m backend.reset_admin` CLI credential recovery tool.
+
 ## [3.2.9] - 2026-12-09
 
 ### Fixed
