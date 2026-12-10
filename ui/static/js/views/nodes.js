@@ -14,6 +14,22 @@ window.ViewNodes = {
   activeFilterStatus: "all",
   activeFilterGpu: "all",
   searchQuery: "",
+  viewMode: "table",
+
+  toggleViewMode() {
+    this.viewMode = this.viewMode === "table" ? "cards" : "table";
+    const cardsEl = document.getElementById("nodes-cards-container");
+    const tableEl = document.getElementById("nodes-table-container");
+    const btnEl = document.getElementById("nodes-view-mode-btn");
+    if (cardsEl && tableEl) {
+      cardsEl.style.display = this.viewMode === "cards" ? "grid" : "none";
+      tableEl.style.display = this.viewMode === "table" ? "block" : "none";
+    }
+    if (btnEl) {
+      btnEl.textContent = this.viewMode === "cards" ? "📋 Vista Tabla" : "🧩 Vista Tarjetas";
+    }
+    this.renderTable();
+  },
 
   render() {
     return `
@@ -57,13 +73,17 @@ window.ViewNodes = {
         </div>
       </div>
 
-      <!-- Main Invokers Table -->
+      <!-- Main Invokers Table / Bento Cards -->
       <div class="card-section">
         <div class="card-title">
           <span>Active Invoker Nodes & Dynamic Compute Allocations</span>
-          <span style="font-size: 11px; color: var(--vscode-fg-muted);">Live Redis Heartbeats & NVML Telemetry</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-sm btn-secondary" id="nodes-view-mode-btn" onclick="window.ViewNodes.toggleViewMode()">🧩 Vista Tarjetas</button>
+            <span style="font-size: 11px; color: var(--vscode-fg-muted);">Live Redis Heartbeats & NVML Telemetry</span>
+          </div>
         </div>
-        <div class="table-responsive">
+        <div id="nodes-cards-container" class="node-cards-grid" style="display: none; margin-bottom: 12px;"></div>
+        <div class="table-responsive" id="nodes-table-container">
           <table class="vscode-table" id="invokers-table">
             <thead>
               <tr>
@@ -343,6 +363,48 @@ window.ViewNodes = {
         const gpu = (i.physical?.gpu_model || "").toLowerCase();
         return ip.includes(this.searchQuery) || hostname.includes(this.searchQuery) || gpu.includes(this.searchQuery);
       });
+    }
+
+    const cardsEl = document.getElementById("nodes-cards-container");
+    if (cardsEl) {
+      if (!filtered.length) {
+        cardsEl.innerHTML = `<div style="color:var(--text-muted);font-size:12px;">No invoker nodes matched filter criteria.</div>`;
+      } else {
+        cardsEl.innerHTML = filtered.map(node => {
+          const ip = node.worker_ip || node.ip || "Unknown";
+          const hostname = node.hostname || ip;
+          const physical = node.physical || {};
+          const limits = node.limits || {};
+          const gpuModel = physical.gpu_model || "NVIDIA GPU";
+          const computePct = physical.gpu_compute_util_pct ?? 0;
+          const tempC = physical.gpu_temp_c ?? 0;
+          const maxGpuPct = limits.max_gpu_percent ?? 100;
+          const pauseState = node.pause_state || "active";
+          const badgeCls = node.status !== "online" ? "badge-red" : pauseState === "active" ? "badge-green" : pauseState === "draining" ? "badge-blue" : "badge-yellow";
+          return `
+            <div class="node-bento-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <div style="font-weight:700;color:var(--text-bright);font-size:13px;">${escapeHtml(hostname)}</div>
+                  <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${escapeHtml(ip)}</div>
+                </div>
+                <span class="badge ${badgeCls}">${escapeHtml(pauseState.toUpperCase())}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);">${escapeHtml(gpuModel)} · Max ${maxGpuPct}%</div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);">
+                <span>GPU Util: <strong>${computePct}%</strong></span>
+                <span>Temp: <strong style="color:${tempC >= 85 ? '#EF4444' : '#10B981'}">${tempC}°C</strong></span>
+                <span>RAM Cap: <strong>${escapeHtml(limits.max_ram || 'Unset')}</strong></span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.openPauseModal('${escapeHtml(ip)}', '${escapeHtml(hostname)}')">⏸️ Pause</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.resumeNode('${escapeHtml(ip)}')">▶️ Resume</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.drainNode('${escapeHtml(ip)}')">🛡️ Drain</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
     }
 
     if (!filtered.length) {
