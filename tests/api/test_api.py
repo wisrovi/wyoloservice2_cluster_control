@@ -917,7 +917,7 @@ def test_celery_app_configuration_and_visibility_timeout():
       `broker_transport_options['visibility_timeout'] == 604800` (7 days) so Celery inspect/control
       operations never reset Redis visibility timeout to 1 hour and requeue long-running GPU trials.
     """
-    assert __version__ == "3.2.9"
+    assert __version__ == "3.3.0"
     assert settings.CELERY_BROKER_URL.startswith("redis://")
     assert settings.CELERY_BACKEND_URL.startswith("redis://")
 
