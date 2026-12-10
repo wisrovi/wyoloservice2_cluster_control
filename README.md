@@ -1,6 +1,6 @@
 # 🎛️ NeuralForge Cluster Admin (`wyoloservice2_cluster_control`)
 
-![Version](https://img.shields.io/badge/version-3.2.9-blue.svg)
+![Version](https://img.shields.io/badge/version-3.3.0-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 ![Python](https://img.shields.io/badge/python-3.10-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)
@@ -222,6 +222,9 @@ make coverage  # Runs coverage analysis inside Docker container
 ---
 
 ## 📝 Changelog
+
+### v3.3.0 (2026-12-10)
+*   **Mission Control Redesign & Real-Time SSE:** Added Server-Sent Events (`/api/v1/cluster/stream`), live cluster topology graph (`/api/v1/cluster/topology`), proactive anomaly alerts, Bento Node Cards view, Light/Dark theme toggle, Wallboard NOC mode (`Ctrl+Shift+W`), `Ctrl+K` command palette, 2-step Safety Guard confirmation modal, Toast notifications, Audit CSV export, login rate limiting, and `backend.reset_admin` CLI recovery utility.
 
 ### v3.2.8 (2026-12-01)
 *   **Full-Stack Telemetry, Celery Broker Safety & Governance Synchronization:**
