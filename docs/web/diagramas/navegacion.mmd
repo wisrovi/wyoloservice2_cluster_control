@@ -1,0 +1,18 @@
+flowchart TD
+    Entry["Acceso http://localhost:8501/"] --> AuthCheck{"JWT en localStorage?"}
+    AuthCheck -->|No| LoginOverlay["#auth-overlay (Login Form)"]
+    LoginOverlay -->|"POST /api/v1/auth/login OK"| Shell["Mission Control Shell"]
+    AuthCheck -->|Si| Shell
+    Shell -->|"Hash #vista / Sidebar / Ctrl+K"| Overview["#overview Operations Hub"]
+    Shell --> Dispatch["#dispatch Lanzar Entrenamiento"]
+    Shell --> Tasks["#tasks Gestion de Trabajos"]
+    Shell --> Nodes["#nodes Nodos y GPUs"]
+    Shell --> Storage["#storage Almacenamiento y Datasets"]
+    Shell --> Benchmarks["#benchmarks GPU Benchmarks"]
+    Shell --> Finops["#finops FinOps y Energia"]
+    Shell --> Capabilities["#capabilities Capacidades I+D"]
+    Shell --> Audit["#audit Auditoria y Seguridad"]
+    Shell --> History["#history Historial de Estudios"]
+    Shell --> Settings["#settings Ajustes del Sistema"]
+    Shell -->|"Ctrl+Shift+W"| Wallboard["Modo Wallboard NOC"]
+    Shell -->|"Logout"| LoginOverlay
