@@ -44,7 +44,7 @@ window.ViewStorage = {
         <div class="metric-card">
           <div class="metric-label">Storage Health</div>
           <div class="metric-value" id="storage-overall-status" style="color: #10B981;">HEALTHY</div>
-          <div class="metric-sub">Low I/O Latency (&lt; 2ms)</div>
+          <div class="metric-sub" id="storage-latency-sub">Checking I/O latency...</div>
         </div>
       </div>
 
@@ -112,7 +112,7 @@ window.ViewStorage = {
       </div>
 
       <!-- Section 4: Detected Datasets on Storage -->
-      <div class="card-section">
+      <div class="card-section" style="margin-bottom: 20px;">
         <div class="card-title"><span>📂 Detected Datasets on Storage</span></div>
         <div class="table-responsive">
           <table class="vscode-table">
@@ -126,6 +126,28 @@ window.ViewStorage = {
             </thead>
             <tbody id="datasets-tbody">
               <tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">Scanning available datasets...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-section">
+        <div class="card-title">
+          <span>🐳 Docker / K8s Image Sync Status</span>
+          <button class="btn btn-secondary btn-sm" onclick="window.workbench.broadcastDockerPullPrompt()">📥 Broadcast Pull</button>
+        </div>
+        <div class="table-responsive">
+          <table class="vscode-table">
+            <thead>
+              <tr>
+                <th>Node / IP</th>
+                <th>Runtime</th>
+                <th>Active Image</th>
+                <th>Sync Status</th>
+              </tr>
+            </thead>
+            <tbody id="storage-images-tbody">
+              <tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">Checking cluster image tags...</td></tr>
             </tbody>
           </table>
         </div>
@@ -150,6 +172,19 @@ window.ViewStorage = {
       document.getElementById("storage-total-cap").textContent = `${totGb.toFixed(1)} GB`;
       document.getElementById("storage-free-sub").textContent = `${freeGb.toFixed(1)} GB available`;
       document.getElementById("storage-minio-count").textContent = `${minio.length} Buckets`;
+
+      const cifsInfo = inspect?.cifs_samba || {};
+      const sambaEl = document.getElementById("storage-samba-status");
+      if (sambaEl) {
+        const isSambaOnline = (cifsInfo.status || "online") === "online";
+        sambaEl.textContent = isSambaOnline ? "Online" : "Offline";
+        sambaEl.style.color = isSambaOnline ? "#10B981" : "#EF4444";
+      }
+      const latSubEl = document.getElementById("storage-latency-sub");
+      if (latSubEl) {
+        const lat = cifsInfo.latency_ms ?? inspect?.minio_s3?.latency_ms;
+        latSubEl.textContent = lat != null ? `Probe Latency: ${lat}ms` : "I/O Probe Active";
+      }
       
       const overall = inspect?.overall_status || "healthy";
       const statusEl = document.getElementById("storage-overall-status");
@@ -237,6 +272,28 @@ window.ViewStorage = {
           }).join("");
         }
       }
+      // Load Docker / K8s Image Sync Status
+      const imgTbody = document.getElementById("storage-images-tbody");
+      if (imgTbody) {
+        try {
+          const imgRes = await window.apiClient.getImagesStatus();
+          const nodesList = imgRes?.nodes || imgRes?.invokers || [];
+          if (!nodesList.length) {
+            imgTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">No node image telemetry available.</td></tr>`;
+          } else {
+            imgTbody.innerHTML = nodesList.map(n => `
+              <tr>
+                <td><strong>${escapeHtml(n.hostname || n.worker_ip || 'node')}</strong><br><code style="font-size:10px;">${escapeHtml(n.worker_ip || '')}</code></td>
+                <td>${escapeHtml(n.runtime || n.orchestration_runtime || 'Docker')}</td>
+                <td><code style="font-size:11px;">${escapeHtml(n.current_image || n.image_tag || imgRes.target_image || 'worker_executor_v1.0.0')}</code>${n.image_digest && n.image_digest !== 'unknown' && n.image_digest !== 'pending' ? `<br><span style="font-size:10px;color:var(--vscode-fg-muted);">${escapeHtml(n.image_digest)}</span>` : ''}</td>
+                <td><span class="badge ${n.synced || n.up_to_date ? 'badge-green' : 'badge-amber'}">${n.synced || n.up_to_date ? 'Synced' : (n.status || 'Unknown')}</span></td>
+              </tr>
+            `).join("");
+          }
+        } catch (err) {
+          imgTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">Image status unavailable: ${escapeHtml(err.message)}</td></tr>`;
+        }
+      }
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Failed to load storage telemetry: ${e.message}`);
     }
@@ -265,6 +322,28 @@ window.ViewStorage = {
         resEl.style.color = "#F59E0B";
         resEl.innerHTML = `⚠️ <strong>[INVALID]</strong> ${res?.details || "Dataset path not found or invalid format on host."}<br>Details: <code>${JSON.stringify(res, null, 2)}</code>`;
         window.workbench.logTerminal("WARN", `Dataset validation warning for: ${path} (${res?.details || "Not accessible"})`);
+      }
+      // Load Docker / K8s Image Sync Status
+      const imgTbody = document.getElementById("storage-images-tbody");
+      if (imgTbody) {
+        try {
+          const imgRes = await window.apiClient.getImagesStatus();
+          const nodesList = imgRes?.nodes || imgRes?.invokers || [];
+          if (!nodesList.length) {
+            imgTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">No node image telemetry available.</td></tr>`;
+          } else {
+            imgTbody.innerHTML = nodesList.map(n => `
+              <tr>
+                <td><strong>${escapeHtml(n.hostname || n.worker_ip || 'node')}</strong><br><code style="font-size:10px;">${escapeHtml(n.worker_ip || '')}</code></td>
+                <td>${escapeHtml(n.runtime || n.orchestration_runtime || 'Docker')}</td>
+                <td><code style="font-size:11px;">${escapeHtml(n.current_image || n.image_tag || imgRes.target_image || 'worker_executor_v1.0.0')}</code>${n.image_digest && n.image_digest !== 'unknown' && n.image_digest !== 'pending' ? `<br><span style="font-size:10px;color:var(--vscode-fg-muted);">${escapeHtml(n.image_digest)}</span>` : ''}</td>
+                <td><span class="badge ${n.synced || n.up_to_date ? 'badge-green' : 'badge-amber'}">${n.synced || n.up_to_date ? 'Synced' : (n.status || 'Unknown')}</span></td>
+              </tr>
+            `).join("");
+          }
+        } catch (err) {
+          imgTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">Image status unavailable: ${escapeHtml(err.message)}</td></tr>`;
+        }
       }
     } catch (e) {
       resEl.style.backgroundColor = "rgba(239, 68, 68, 0.15)";
