@@ -72,50 +72,23 @@ window.ViewCapabilities = {
         </div>
       </div>
 
-      <!-- Section 2: Hardware Architecture & Precision Support -->
+      <!-- Section 2: Hardware Architecture & Precision Support (Live Cluster GPUs) -->
       <div class="card-section">
-        <div class="card-title"><span>🖥️ Cluster Hardware Family & Precision Matrix</span></div>
+        <div class="card-title"><span>🖥️ Cluster Hardware Family & Precision Matrix (Live Nodes)</span></div>
         <div class="table-responsive">
           <table class="vscode-table">
             <thead>
               <tr>
-                <th>Hardware Family</th>
+                <th>GPU Model (Live Cluster)</th>
+                <th>VRAM Total</th>
+                <th>Nodes (Online / Total)</th>
                 <th>Compute Arch</th>
-                <th>FP32</th>
-                <th>FP16 (AMP)</th>
-                <th>BF16</th>
-                <th>FP8 (Transformer Engine)</th>
-                <th>FlashAttention 2</th>
+                <th>FP32 / FP16</th>
+                <th>BF16 / FP8</th>
               </tr>
             </thead>
-            <tbody>
-              <tr>
-                <td><strong>Ada Lovelace (RTX 4090 / 4060 Ti)</strong></td>
-                <td><code>sm_89</code></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Enabled</span></td>
-              </tr>
-              <tr>
-                <td><strong>Ampere (RTX 3060 Ti / 3060 / 3050 OEM)</strong></td>
-                <td><code>sm_86</code></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-amber">Emulated</span></td>
-                <td><span class="badge badge-green">Enabled</span></td>
-              </tr>
-              <tr>
-                <td><strong>Turing (GTX 1650)</strong></td>
-                <td><code>sm_75</code></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-green">Supported</span></td>
-                <td><span class="badge badge-amber">Emulated</span></td>
-                <td><span class="badge badge-red">N/A</span></td>
-                <td><span class="badge badge-amber">Fallback</span></td>
-              </tr>
+            <tbody id="capabilities-hw-tbody">
+              <tr><td colspan="6" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">Inspecting cluster GPUs...</td></tr>
             </tbody>
           </table>
         </div>
@@ -151,6 +124,40 @@ window.ViewCapabilities = {
           <td><span class="badge badge-green">Enabled</span></td>
         </tr>
       `).join("");
+
+      // Populate Live Cluster Hardware Matrix from invokers
+      const hwBody = document.getElementById("capabilities-hw-tbody");
+      if (hwBody) {
+        try {
+          const invokers = await window.apiClient.getInvokers();
+          const byGpu = {};
+          (invokers || []).forEach(inv => {
+            const p = inv.physical || {};
+            const gm = p.gpu_model || "NVIDIA GPU";
+            if (!byGpu[gm]) {
+              byGpu[gm] = { gpu: gm, vram: p.gpu_memory_total || "N/A", total: 0, online: 0 };
+            }
+            byGpu[gm].total += 1;
+            if (inv.status === "online") byGpu[gm].online += 1;
+          });
+          const rows = Object.values(byGpu);
+          hwBody.innerHTML = rows.length ? rows.map(r => {
+            const low = r.gpu.toLowerCase();
+            const isAda = low.includes("4090") || low.includes("4060") || low.includes("4070") || low.includes("4080");
+            const isAmpere = low.includes("3060") || low.includes("3050") || low.includes("3080") || low.includes("3090");
+            const arch = isAda ? "sm_89 (Ada)" : (isAmpere ? "sm_86 (Ampere)" : "sm_75+");
+            const fp8 = isAda ? '<span class="badge badge-green">BF16 / FP8</span>' : '<span class="badge badge-amber">BF16 / Emul</span>';
+            return `<tr>
+              <td><strong>${escapeHtml(r.gpu)}</strong></td>
+              <td><code>${escapeHtml(r.vram)}</code></td>
+              <td><strong>${r.online}</strong> / ${r.total}</td>
+              <td><code>${arch}</code></td>
+              <td><span class="badge badge-green">Supported</span></td>
+              <td>${fp8}</td>
+            </tr>`;
+          }).join("") : `<tr><td colspan="6" style="text-align:center;color:var(--vscode-fg-muted);padding:16px;">No live invokers detected.</td></tr>`;
+        } catch (_) {}
+      }
     } catch (e) {
       document.getElementById("capabilities-modules-tbody").innerHTML = `
         <tr><td colspan="6" style="text-align: center; color: var(--vscode-btn-danger); padding: 16px;">
