@@ -1,9 +1,11 @@
 """Cluster overview endpoints."""
 
 import asyncio
+import inspect
 import json
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import Any, Dict, Optional
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import jwt
 
@@ -28,7 +30,7 @@ router.include_router(storage_finops_router)
 router.include_router(governance_router)
 
 @router.get("/overview")
-async def get_overview(current_user: str = Depends(get_current_user)):
+def get_overview(current_user: str = Depends(get_current_user)):
     """Calculates cluster-wide metrics (nodes, GPUs, active trials, pause states).
 
     Args:
@@ -41,7 +43,7 @@ async def get_overview(current_user: str = Depends(get_current_user)):
     return repo.get_cluster_overview()
 
 @router.get("/health")
-async def get_cluster_health(current_user: str = Depends(get_current_user)):
+def get_cluster_health(current_user: str = Depends(get_current_user)):
     """Returns real-time health watchdog status: Redis latency, zombie nodes, and healthy count.
 
     Args:
@@ -54,7 +56,7 @@ async def get_cluster_health(current_user: str = Depends(get_current_user)):
     return repo.get_cluster_health()
 
 @router.get("/webhook")
-async def get_webhook_config(current_user: str = Depends(get_current_user)):
+def get_webhook_config(current_user: str = Depends(get_current_user)):
     """Returns the current webhook configuration.
 
     Args:
@@ -67,7 +69,7 @@ async def get_webhook_config(current_user: str = Depends(get_current_user)):
     return repo.get_webhook_config()
 
 @router.post("/webhook")
-async def save_webhook_config(
+def save_webhook_config(
     payload: WebhookConfigRequest,
     current_user: str = Depends(get_current_user),
 ):
@@ -84,28 +86,35 @@ async def save_webhook_config(
     return repo.set_webhook_config(webhook_url=payload.webhook_url, enabled=payload.enabled)
 
 @router.post("/webhook/test")
-async def test_webhook_notification(current_user: str = Depends(get_current_user)):
-    """Dispatches a test notification to the configured webhook.
+def test_webhook_notification(
+    payload: Optional[Dict[str, Any]] = Body(default=None),
+    current_user: str = Depends(get_current_user),
+):
+    """Dispatches a test notification to the configured or provided webhook.
 
     Args:
-        current_user: Contextual parameter or current authenticated user.
+        payload: Optional body with `webhook_url` override.
+        current_user: Current authenticated user.
 
     Returns:
         FastAPI endpoint response payload.
     """
     repo = ClusterRepository()
+    override_url = payload.get("webhook_url") if isinstance(payload, dict) else None
     success = repo.send_webhook_notification(
         title="Cluster Notification Test",
         message=f"Test notification successfully sent by operator {current_user}.",
         level="info",
+        override_url=override_url,
     )
     return {
         "status": "success" if success else "failed",
+        "delivered": success,
         "message": "Notification sent" if success else "Failed to send notification or webhook is disabled",
     }
 
 @router.get("/estimate-duration")
-async def estimate_duration(
+def estimate_duration(
     model: str = Query("yolov8n-cls.pt"),
     epochs: int = Query(1, ge=1, le=1000),
     dataset: str = Query("/examples/"),
@@ -126,7 +135,7 @@ async def estimate_duration(
     return repo.estimate_training_duration(model=model, epochs=epochs, dataset=dataset)
 
 @router.get("/recommend-node")
-async def recommend_node(
+def recommend_node(
     model: str = Query("yolov8n-cls.pt"),
     current_user: str = Depends(get_current_user),
 ):
@@ -144,7 +153,7 @@ async def recommend_node(
 
 @router.get("/benchmarks")
 @router.get("/gpu-benchmarks")
-async def get_gpu_benchmarks(current_user: str = Depends(get_current_user)):
+def get_gpu_benchmarks(current_user: str = Depends(get_current_user)):
     """Retrieves empirical GPU throughput and training speed benchmark leaderboard.
 
     Args:
@@ -157,7 +166,7 @@ async def get_gpu_benchmarks(current_user: str = Depends(get_current_user)):
     return repo.get_gpu_benchmarks()
 
 @router.get("/housekeeping/preview")
-async def get_housekeeping_preview(current_user: str = Depends(get_current_user)):
+def get_housekeeping_preview(current_user: str = Depends(get_current_user)):
     """Returns reclaimable storage analysis for dead and stale failed studies.
 
     Args:
@@ -170,7 +179,7 @@ async def get_housekeeping_preview(current_user: str = Depends(get_current_user)
     return repo.get_housekeeping_preview()
 
 @router.post("/housekeeping/purge")
-async def purge_housekeeping(current_user: str = Depends(get_current_user)):
+def purge_housekeeping(current_user: str = Depends(get_current_user)):
     """Purges orphaned state records and stale failed studies from Redis.
 
     Args:
@@ -183,7 +192,7 @@ async def purge_housekeeping(current_user: str = Depends(get_current_user)):
     return repo.purge_housekeeping_studies()
 
 @router.get("/trends")
-async def get_workload_trends(current_user: str = Depends(get_current_user)):
+def get_workload_trends(current_user: str = Depends(get_current_user)):
     """Analyzes historical submission traffic to identify peak operational hours.
 
     Args:
@@ -212,15 +221,19 @@ async def get_cluster_topology(current_user: str = Depends(get_current_user)):
         asyncio.to_thread(repo.get_cluster_health),
     )
 
+    storage_ok = (
+        (health.get("storage_minio") or {}).get("status") == "healthy"
+        or (health.get("storage_samba") or {}).get("status") == "healthy"
+    )
     nodes = [
         {"id": "manager", "label": "Manager / Control", "type": "control", "status": "online"},
         {
             "id": "redis",
             "label": f"Redis Broker ({health.get('redis_latency_ms', 0)}ms)",
             "type": "broker",
-            "status": "online" if health.get("redis_connected", True) else "offline",
+            "status": "online" if health.get("redis_status", "healthy") == "healthy" else "offline",
         },
-        {"id": "storage", "label": "MinIO S3 & CIFS", "type": "storage", "status": "online"},
+        {"id": "storage", "label": "MinIO S3 & CIFS", "type": "storage", "status": "online" if storage_ok else "offline"},
     ]
     edges = [
         {"from": "manager", "to": "redis", "label": "Celery AMQP/Redis"},
@@ -287,26 +300,30 @@ async def stream_cluster_telemetry(
 
     async def event_generator():
         repo = ClusterRepository()
-        while True:
-            invokers, health = await asyncio.gather(
-                asyncio.to_thread(repo.list_invokers),
-                asyncio.to_thread(repo.get_cluster_health),
-            )
-            overview = {
-                "total_nodes": len(invokers),
-                "total_invokers": len(invokers),
-                "total_gpus": sum((i.get("physical") or {}).get("gpu_count", 1) for i in invokers),
-                "online_nodes": sum(1 for i in invokers if i.get("status") == "online"),
-            }
-            snapshot = {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "overview": overview,
-                "health": health,
-            }
-            yield f"event: telemetry\ndata: {json.dumps(snapshot, default=str)}\n\n"
-            if once:
-                break
-            await asyncio.sleep(10)
+        try:
+            while True:
+                invokers = await asyncio.to_thread(repo.list_invokers)
+                if "invokers" in inspect.signature(repo.get_cluster_health).parameters:
+                    health = await asyncio.to_thread(repo.get_cluster_health, invokers=invokers)
+                else:
+                    health = await asyncio.to_thread(repo.get_cluster_health)
+                overview = {
+                    "total_nodes": len(invokers),
+                    "total_invokers": len(invokers),
+                    "total_gpus": sum((i.get("physical") or {}).get("gpu_count", 1) for i in invokers),
+                    "online_nodes": sum(1 for i in invokers if i.get("status") == "online"),
+                }
+                snapshot = {
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "overview": overview,
+                    "health": health,
+                }
+                yield f"event: telemetry\ndata: {json.dumps(snapshot, default=str)}\n\n"
+                if once:
+                    break
+                await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            return
 
     return StreamingResponse(
         event_generator(),
