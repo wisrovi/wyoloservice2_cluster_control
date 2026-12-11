@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/workbench.css?v=3.3.0">
+  <link rel="stylesheet" href="/css/workbench.css?v=3.3.2">
   <script src="/config.js"></script>
 </head>
 <body>
@@ -26,7 +26,7 @@
           <span class="brand-title">NeuralForge</span>
           <span class="brand-subtitle">Mission Control</span>
         </div>
-        <span class="brand-pill">v3.3.0</span>
+        <span class="brand-pill">v3.3.2</span>
       </div>
 
       <!-- Grouped Sidebar Navigation -->
@@ -125,10 +125,10 @@
       <aside class="part-panel collapsed" id="part-panel">
         <div class="panel-header">
           <div class="panel-tabs">
-            <div class="panel-tab"><span>⚠️</span> PROBLEMAS (0)</div>
-            <div class="panel-tab active"><span>⚡</span> REGISTRO EN TIEMPO REAL (OUTPUT)</div>
-            <div class="panel-tab"><span>🐛</span> CONSOLA DE DIAGNÓSTICO</div>
-            <div class="panel-tab"><span>💻</span> TERMINAL</div>
+            <div class="panel-tab" data-panel-tab="problems" onclick="window.workbench.switchBottomTab('problems')"><span>⚠️</span> PROBLEMAS (<span id="panel-problems-count">0</span>)</div>
+            <div class="panel-tab active" data-panel-tab="output" onclick="window.workbench.switchBottomTab('output')"><span>⚡</span> REGISTRO EN TIEMPO REAL (OUTPUT)</div>
+            <div class="panel-tab" data-panel-tab="console" onclick="window.workbench.switchBottomTab('console')"><span>🐛</span> CONSOLA DE DIAGNÓSTICO</div>
+            <div class="panel-tab" data-panel-tab="terminal" onclick="window.workbench.switchBottomTab('terminal')"><span>💻</span> TERMINAL</div>
           </div>
           <div class="panel-actions">
             <button class="panel-tool-btn" onclick="window.workbench.clearTerminal()" title="Limpiar salida">
@@ -170,7 +170,7 @@
             <span>API :8001</span>
           </div>
           <div class="statusbar-item" title="Versión de Arquitectura">
-            <span>NeuralForge Mission Control v3.3.0</span>
+            <span>NeuralForge Mission Control v3.3.2</span>
           </div>
         </div>
       </footer>
@@ -271,18 +271,18 @@
   </div>
 
   <!-- Scripts -->
-  <script src="/js/api.js?v=3.3.0"></script>
-  <script src="/js/views/overview.js?v=3.3.0"></script>
-  <script src="/js/views/nodes.js?v=3.3.0"></script>
-  <script src="/js/views/storage.js?v=3.3.0"></script>
-  <script src="/js/views/dispatch.js?v=3.3.0"></script>
-  <script src="/js/views/tasks.js?v=3.3.0"></script>
-  <script src="/js/views/history.js?v=3.3.0"></script>
-  <script src="/js/views/benchmarks.js?v=3.3.0"></script>
-  <script src="/js/views/finops.js?v=3.3.0"></script>
-  <script src="/js/views/capabilities.js?v=3.3.0"></script>
-  <script src="/js/views/audit.js?v=3.3.0"></script>
-  <script src="/js/views/settings.js?v=3.3.0"></script>
-  <script src="/js/app.js?v=3.3.0"></script>
+  <script src="/js/api.js?v=3.3.2"></script>
+  <script src="/js/views/overview.js?v=3.3.2"></script>
+  <script src="/js/views/nodes.js?v=3.3.2"></script>
+  <script src="/js/views/storage.js?v=3.3.2"></script>
+  <script src="/js/views/dispatch.js?v=3.3.2"></script>
+  <script src="/js/views/tasks.js?v=3.3.2"></script>
+  <script src="/js/views/history.js?v=3.3.2"></script>
+  <script src="/js/views/benchmarks.js?v=3.3.2"></script>
+  <script src="/js/views/finops.js?v=3.3.2"></script>
+  <script src="/js/views/capabilities.js?v=3.3.2"></script>
+  <script src="/js/views/audit.js?v=3.3.2"></script>
+  <script src="/js/views/settings.js?v=3.3.2"></script>
+  <script src="/js/app.js?v=3.3.2"></script>
 </body>
 </html>
