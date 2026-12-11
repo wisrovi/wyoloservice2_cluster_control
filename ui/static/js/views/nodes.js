@@ -399,7 +399,8 @@ window.ViewNodes = {
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.openPauseModal('${escapeHtml(ip)}', '${escapeHtml(hostname)}')">⏸️ Pause</button>
                 <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.resumeNode('${escapeHtml(ip)}')">▶️ Resume</button>
-                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.drainNode('${escapeHtml(ip)}')">🛡️ Drain</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.toggleDrain('${escapeHtml(ip)}', true)">🛡️ Drain</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.diagnoseNode('${escapeHtml(ip)}')">🩺 Diag</button>
               </div>
             </div>
           `;
@@ -526,6 +527,12 @@ window.ViewNodes = {
               </button>
               <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.pruneDocker('${ip}')">
                 Prune
+              </button>
+              <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.diagnoseNode('${ip}')" title="Socket & Celery Diagnostics">
+                🩺 Diag
+              </button>
+              <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.restartService('${ip}')" title="Restart Remote Invoker Service">
+                🔄 Restart
               </button>
             </div>
           </td>
@@ -680,6 +687,10 @@ window.ViewNodes = {
       window.workbench.logTerminal("ERROR", `Error reanudando ${ip}: ${e.message}`);
       alert(`Error al reanudar: ${e.message}`);
     }
+  },
+
+  async drainNode(ip) {
+    return this.toggleDrain(ip, true);
   },
 
   async toggleDrain(ip, shouldDrain) {
@@ -959,6 +970,32 @@ window.ViewNodes = {
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Docker prune on ${ip} failed: ${e.message}`);
       alert(`Docker prune failed: ${e.message}`);
+    }
+  },
+
+  async diagnoseNode(ip) {
+    window.workbench.logTerminal("INFO", `Running deep diagnostics on node ${ip}...`);
+    try {
+      const res = await window.apiClient.getNodeDiagnose(ip);
+      window.workbench.logTerminal("SUCCESS", `Diagnostics ${ip}: ${JSON.stringify(res)}`);
+      const checks = res.checks ? JSON.stringify(res.checks, null, 2) : JSON.stringify(res, null, 2);
+      alert(`Node ${ip} Diagnostics (${res.overall_status || res.status || 'done'}):\n\n${checks}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Diagnostics failed for ${ip}: ${e.message}`);
+      alert(`Diagnostics failed: ${e.message}`);
+    }
+  },
+
+  async restartService(ip) {
+    if (!confirm(`Restart remote invoker service on node ${ip}?`)) return;
+    window.workbench.logTerminal("WARN", `Requesting service restart on ${ip}...`);
+    try {
+      const res = await window.apiClient.restartNodeService(ip);
+      window.workbench.logTerminal("SUCCESS", `Service restart on ${ip}: ${JSON.stringify(res)}`);
+      alert(res.message || `Service restart triggered for ${ip}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Restart failed for ${ip}: ${e.message}`);
+      alert(`Restart failed: ${e.message}`);
     }
   }
 };
