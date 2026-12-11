@@ -1,7 +1,7 @@
 """Study details fetching and reconstruction repository mixin."""
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from .base_repo import BaseRepository
 from .studies_metrics_helper import (
@@ -29,18 +29,32 @@ class StudiesDetailsRepoMixin(BaseRepository):
         """
         return safe_json_loads(raw)
 
-    def get_study_details(self, study_id: str) -> Optional[Dict[str, Any]]:
+    def get_study_details(
+        self,
+        study_id: str,
+        _wyolo_index: Optional[Dict[str, Dict[str, List[str]]]] = None,
+    ) -> Optional[Dict[str, Any]]:
         """Retrieves complete metadata, hyperparameter configuration, and metrics for a study.
 
         Args:
             study_id: Unique study identifier.
+            _wyolo_index: Optional pre-indexed map of `{prefix: {token: [redis_keys]}}` to avoid repeated KEYS scans.
 
         Returns:
             Optional[Dict[str, Any]]: Reconstructed study dictionary or None if absent.
         """
+        def _lookup_wyolo(prefix: str, s_id: str, s_name: Optional[str] = None) -> List[str]:
+            if _wyolo_index is not None:
+                bucket = _wyolo_index.get(prefix, {})
+                found = set(bucket.get(s_id, []))
+                if s_name and s_name != s_id:
+                    found.update(bucket.get(s_name, []))
+                return sorted(found)
+            return find_wyolo_keys(self.client, prefix, s_id, s_name)
+
         config = safe_json_loads(self.client.get(f"study:{study_id}:config"))
         if not config:
-            req_keys = find_wyolo_keys(self.client, "wyolo:request", study_id)
+            req_keys = _lookup_wyolo("wyolo:request", study_id)
             if req_keys:
                 config = safe_json_loads(self.read_wyolo_key(req_keys[-1], "config"))
 
@@ -61,14 +75,14 @@ class StudiesDetailsRepoMixin(BaseRepository):
         cfg_study_name = config.get("study_name") or meta_cfg.get("study_name") or sweeper_cfg.get("study_name")
 
         if not err_data:
-            err_keys = find_wyolo_keys(self.client, "wyolo:errors", study_id, cfg_study_name)
+            err_keys = _lookup_wyolo("wyolo:errors", study_id, cfg_study_name)
             if err_keys:
                 raw_wyolo_err = self.read_wyolo_key(err_keys[-1], "error")
                 if raw_wyolo_err:
                     err_data = safe_json_loads(raw_wyolo_err)
 
         res_data: Dict[str, Any] = {}
-        res_keys = find_wyolo_keys(self.client, "wyolo:results", study_id, cfg_study_name)
+        res_keys = _lookup_wyolo("wyolo:results", study_id, cfg_study_name)
         if res_keys:
             res_data = safe_json_loads(self.read_wyolo_key(res_keys[-1], "results"))
 
