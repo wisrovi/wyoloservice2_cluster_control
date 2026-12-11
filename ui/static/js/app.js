@@ -35,6 +35,8 @@ class VSCodeWorkbench {
     this.activeViewId = "overview";
     this.activeMenu = null;
     this.panelCollapsed = true;
+    this.activeBottomTab = "output";
+    this.logEntries = [];
     this.pollInterval = null;
     this.sseSource = null;
     this.wallboardMode = false;
@@ -66,7 +68,7 @@ class VSCodeWorkbench {
       this.startBackgroundTelemetry();
     }
 
-    this.logTerminal("SUCCESS", "NeuralForge Cluster Admin v3.3.0 Mission Control initialized.");
+    this.logTerminal("SUCCESS", "NeuralForge Cluster Admin v3.3.2 Mission Control initialized.");
     this.logTerminal("INFO", `Connected to API: ${window.apiClient.baseUrl}`);
   }
 
@@ -239,6 +241,14 @@ class VSCodeWorkbench {
   }
 
   logout() {
+    if (this.sseSource) {
+      this.sseSource.close();
+      this.sseSource = null;
+    }
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
     window.apiClient.clearToken();
     this.logTerminal("WARN", "Operator logged out. Session cleared.");
     this.showAuthOverlay("Logged out successfully.");
@@ -428,24 +438,51 @@ class VSCodeWorkbench {
     }
   }
 
+  switchBottomTab(tabId) {
+    this.activeBottomTab = tabId;
+    document.querySelectorAll(".panel-tab[data-panel-tab]").forEach(el => {
+      el.classList.toggle("active", el.getAttribute("data-panel-tab") === tabId);
+    });
+    this.renderTerminalEntries();
+  }
+
+  renderTerminalEntries() {
+    const body = document.getElementById("terminal-body");
+    if (!body) return;
+    const filtered = (this.logEntries || []).filter(entry => {
+      if (this.activeBottomTab === "problems") return entry.tag === "ERROR" || entry.tag === "WARN";
+      if (this.activeBottomTab === "console") return entry.tag === "ERROR" || entry.tag === "WARN" || entry.tag === "INFO";
+      if (this.activeBottomTab === "terminal") return entry.tag === "SUCCESS" || entry.tag === "INFO";
+      return true;
+    });
+    body.innerHTML = filtered.map(entry => `
+      <div class="log-entry">
+        <span class="log-time">[${entry.time}]</span>
+        <span class="log-tag ${entry.tag}">[${entry.tag}]</span>
+        <span class="log-msg">${escapeHtml(entry.message)}</span>
+      </div>
+    `).join("");
+    body.scrollTop = body.scrollHeight;
+  }
+
   clearTerminal() {
-    document.getElementById("terminal-body").innerHTML = "";
+    this.logEntries = [];
+    const cntEl = document.getElementById("panel-problems-count");
+    if (cntEl) cntEl.textContent = "0";
     this.logTerminal("INFO", "Terminal buffer cleared.");
   }
 
   logTerminal(tag, message) {
-    const body = document.getElementById("terminal-body");
-    if (!body) return;
     const time = new Date().toTimeString().split(" ")[0];
-    const row = document.createElement("div");
-    row.className = "log-entry";
-    row.innerHTML = `
-      <span class="log-time">[${time}]</span>
-      <span class="log-tag ${tag}">[${tag}]</span>
-      <span class="log-msg">${escapeHtml(message)}</span>
-    `;
-    body.appendChild(row);
-    body.scrollTop = body.scrollHeight;
+    this.logEntries = this.logEntries || [];
+    this.logEntries.push({ time, tag, message });
+    if (this.logEntries.length > 300) {
+      this.logEntries = this.logEntries.slice(-300);
+    }
+    const problemsCount = this.logEntries.filter(e => e.tag === "ERROR" || e.tag === "WARN").length;
+    const cntEl = document.getElementById("panel-problems-count");
+    if (cntEl) cntEl.textContent = String(problemsCount);
+    this.renderTerminalEntries();
   }
 
   // --- Command Palette (Ctrl+P / F1) ---
@@ -820,6 +857,11 @@ class VSCodeWorkbench {
         } catch (_) {}
       });
       es.onerror = () => {
+        if (!window.apiClient.isAuthenticated()) {
+          es.close();
+          if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Auth Required</span>`;
+          return;
+        }
         if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Reconectando</span>`;
       };
     } catch (_) {
@@ -857,10 +899,10 @@ class VSCodeWorkbench {
   }
 
   startBackgroundTelemetry() {
-    this.fetchLiveTelemetryData();
-    this.startTelemetryStream();
-    if (this.pollInterval) clearInterval(this.pollInterval);
-    this.pollInterval = setInterval(async () => {
+    this._telemetryInFlight = false;
+    const runTick = async () => {
+      if (this._telemetryInFlight || !window.apiClient.isAuthenticated()) return;
+      this._telemetryInFlight = true;
       try {
         const start = performance.now();
         await this.fetchLiveTelemetryData();
@@ -874,8 +916,14 @@ class VSCodeWorkbench {
       } catch (_) {
         const healthEl = document.getElementById("status-health");
         if (healthEl) healthEl.textContent = `API Offline`;
+      } finally {
+        this._telemetryInFlight = false;
       }
-    }, 10000);
+    };
+    runTick();
+    this.startTelemetryStream();
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    this.pollInterval = setInterval(runTick, 10000);
   }
 }
 
