@@ -27,8 +27,13 @@ class InvokersOpsRepoMixin(InvokersGpuProcRepoMixin, InvokersDiagnosticsRepoMixi
         raw_proc = self.client.get(f"invoker:{worker_ip}:gpu_processes")
         if raw_proc:
             try:
-                procs = json.loads(raw_proc.decode("utf-8"))
-                updated_procs = [p for p in procs if p.get("pid") != pid]
+                parsed_procs = json.loads(raw_proc.decode("utf-8"))
+                if isinstance(parsed_procs, dict) and isinstance(parsed_procs.get("processes"), list):
+                    updated_procs = {**parsed_procs, "processes": [p for p in parsed_procs["processes"] if isinstance(p, dict) and p.get("pid") != pid]}
+                elif isinstance(parsed_procs, list):
+                    updated_procs = [p for p in parsed_procs if isinstance(p, dict) and p.get("pid") != pid]
+                else:
+                    updated_procs = parsed_procs
                 self.client.set(
                     f"invoker:{worker_ip}:gpu_processes",
                     json.dumps(updated_procs),
