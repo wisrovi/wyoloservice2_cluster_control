@@ -35,7 +35,7 @@ class ClusterWebhookRepoMixin(BaseRepository):
         return cfg
 
     def send_webhook_notification(
-        self, title: str, message: str, level: str = "info"
+        self, title: str, message: str, level: str = "info", override_url: Optional[str] = None
     ) -> bool:
         """Dispatches an HTTP POST webhook alert if configured and enabled.
 
@@ -43,12 +43,14 @@ class ClusterWebhookRepoMixin(BaseRepository):
         title: Operational parameter for repository execution.
         message: Operational parameter for repository execution.
         level: Operational parameter for repository execution.
+        override_url: Optional explicit webhook URL to test before saving.
 
         Returns:
             Data dictionary or typed repository result.
         """
         cfg = self.get_webhook_config()
-        if not cfg.get("enabled") or not cfg.get("webhook_url"):
+        target_url = (override_url or "").strip() or (cfg.get("webhook_url") if cfg.get("enabled") else "")
+        if not target_url:
             return False
 
         payload = {
@@ -59,7 +61,7 @@ class ClusterWebhookRepoMixin(BaseRepository):
         }
         try:
             resp = requests.post(
-                cfg["webhook_url"],
+                target_url,
                 json=payload,
                 timeout=3.0,
                 headers={"Content-Type": "application/json"},
