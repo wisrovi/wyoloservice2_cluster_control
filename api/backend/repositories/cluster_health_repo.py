@@ -3,15 +3,23 @@
 from datetime import datetime
 import json
 import time
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from backend.repositories.base_repo import get_celery_app
 from .cluster_webhook_repo import ClusterWebhookRepoMixin
 
+_CELERY_PING_CACHE: Dict[str, Any] = {"ts": 0.0, "active": False}
+_CELERY_PING_TTL_SEC = 4.0
+
+
 class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
     """Repository mixin for real-time cluster health, watchdog, and status aggregation."""
 
-    def get_cluster_health(self) -> Dict[str, Any]:
+    def get_cluster_health(
+        self,
+        invokers: Optional[List[Dict[str, Any]]] = None,
+        active_tasks: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         """Returns real-time cluster health summary with latency and node counts."""
         t0 = time.time()
         redis_status = "healthy"
@@ -22,7 +30,8 @@ class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
         except Exception:
             redis_status = "unreachable"
 
-        invokers = self.list_invokers()
+        if invokers is None:
+            invokers = self.list_invokers()
         online_nodes = sum(1 for inv in invokers if inv.get("status") == "online")
         healthy_nodes = sum(
             1
@@ -50,15 +59,45 @@ class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
         samba_msg = "Samba shares reachable"
         minio_status = "healthy"
         minio_msg = "MinIO buckets online"
+        if hasattr(self, "get_cluster_storage"):
+            try:
+                st = self.get_cluster_storage()
+                cifs = st.get("cifs_samba") or {}
+                minio = st.get("minio_s3") or {}
+                if cifs.get("status"):
+                    samba_status = "healthy" if cifs["status"] == "online" else "unreachable"
+                    samba_msg = (
+                        f"Samba TCP ({cifs.get('latency_ms', 0)}ms)"
+                        if samba_status == "healthy"
+                        else "Samba share unreachable"
+                    )
+                if minio.get("status"):
+                    minio_status = "healthy" if minio["status"] == "online" else "unreachable"
+                    minio_msg = (
+                        f"MinIO HTTP ({minio.get('latency_ms', 0)}ms)"
+                        if minio_status == "healthy"
+                        else "MinIO S3 unreachable"
+                    )
+            except Exception:
+                pass
 
         celery_active = False
-        try:
-            app = get_celery_app()
-            insp = app.control.inspect(timeout=1.0)
-            ping_resp = insp.ping() or {}
-            celery_active = len(ping_resp) > 0
-        except Exception:
-            celery_active = False
+        fn = get_celery_app
+        use_cache = getattr(fn, "__module__", "") == "backend.repositories.base_repo"
+        now_mono = time.monotonic()
+        if use_cache and (now_mono - _CELERY_PING_CACHE["ts"]) < _CELERY_PING_TTL_SEC:
+            celery_active = bool(_CELERY_PING_CACHE["active"])
+        else:
+            try:
+                app = fn()
+                insp = app.control.inspect(timeout=0.6)
+                ping_resp = insp.ping() or {}
+                celery_active = len(ping_resp) > 0
+            except Exception:
+                celery_active = False
+            if use_cache:
+                _CELERY_PING_CACHE["ts"] = now_mono
+                _CELERY_PING_CACHE["active"] = celery_active
 
         status = "healthy"
         if redis_status != "healthy":
@@ -66,7 +105,9 @@ class ClusterHealthRepoMixin(ClusterWebhookRepoMixin):
         elif zombie_nodes > 0:
             status = "degraded"
 
-        active_count = len(self.list_active_tasks())
+        if active_tasks is None:
+            active_tasks = self.list_active_tasks()
+        active_count = len(active_tasks)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         return {
             "status": status,
