@@ -197,23 +197,6 @@ class DatasetsRepositoryMixin(BaseRepository):
                 except Exception:
                     pass
 
-        if not datasets:
-            datasets = [
-                {"name": "coco8", "path": "/examples/coco8", "has_yaml": True, "is_mounted": True},
-                {
-                    "name": "traffic_signs_v2",
-                    "path": "/examples/traffic_signs_v2",
-                    "has_yaml": True,
-                    "is_mounted": True,
-                },
-                {
-                    "name": "pcb_defects_v1",
-                    "path": "/examples/pcb_defects_v1",
-                    "has_yaml": True,
-                    "is_mounted": True,
-                },
-            ]
-
         return {
             "base_path": base_path,
             "datasets": datasets,
