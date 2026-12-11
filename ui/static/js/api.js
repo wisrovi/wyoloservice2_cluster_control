@@ -470,6 +470,36 @@ class ClusterApiClient {
     return this.request("/api/v1/cluster/topology");
   }
 
+  async getNodeDiagnose(ip) {
+    return this.request(`/api/v1/invokers/${encodeURIComponent(ip)}/diagnose`);
+  }
+
+  async cancelSweep(sweepId) {
+    return this.request(`/api/v1/tasks/sweeps/${encodeURIComponent(sweepId)}/cancel`, {
+      method: "POST",
+    });
+  }
+
+  async getTaskK8sEvents(studyId) {
+    return this.request(`/api/v1/tasks/${encodeURIComponent(studyId)}/k8s-events`);
+  }
+
+  async getImagesStatus(targetImage = "wisrovi/train_service:worker_executor_v1.0.0") {
+    return this.request(`/api/v1/cluster/images/status?target_image=${encodeURIComponent(targetImage)}`);
+  }
+
+  async purgeStaleK8sPods() {
+    return this.request("/api/v1/cluster/k8s/purge-stale-pods", {
+      method: "POST",
+    });
+  }
+
+  async runSmokeTest() {
+    return this.request("/api/v1/cluster/smoke-test", {
+      method: "POST",
+    });
+  }
+
   getStreamUrl() {
     const token = this.getToken();
     if (!token) return null;
