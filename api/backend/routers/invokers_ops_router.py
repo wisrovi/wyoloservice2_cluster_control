@@ -16,7 +16,7 @@ from dto import (
 router = APIRouter()
 
 @router.post("/{worker_ip}/pause")
-async def pause_or_resume(
+def pause_or_resume(
     worker_ip: str,
     payload: InvokerPauseRequest = InvokerPauseRequest(),
     current_user: str = Depends(get_current_user),
@@ -46,7 +46,7 @@ async def pause_or_resume(
 
 
 @router.post("/{worker_ip}/resume")
-async def resume_invoker(
+def resume_invoker(
     worker_ip: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -67,7 +67,7 @@ async def resume_invoker(
 
 
 @router.post("/{worker_ip}/drain")
-async def drain_invoker(
+def drain_invoker(
     worker_ip: str,
     payload: DrainRequest = DrainRequest(),
     current_user: str = Depends(get_current_user),
@@ -98,7 +98,7 @@ async def drain_invoker(
     }
 
 @router.get("/{worker_ip}/diagnose", response_model=NodeDiagnosticResponse)
-async def diagnose_invoker_node(
+def diagnose_invoker_node(
     worker_ip: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -115,7 +115,7 @@ async def diagnose_invoker_node(
 
 
 @router.get("/{worker_ip}/processes", response_model=NodeGpuProcessesResponse)
-async def get_node_gpu_processes(
+def get_node_gpu_processes(
     worker_ip: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -135,7 +135,7 @@ async def get_node_gpu_processes(
 
 
 @router.post("/{worker_ip}/kill-process/{pid}", response_model=KillProcessResponse)
-async def kill_node_gpu_process(
+def kill_node_gpu_process(
     worker_ip: str,
     pid: int,
     current_user: str = Depends(get_current_user),
@@ -157,7 +157,7 @@ async def kill_node_gpu_process(
 
 
 @router.post("/{worker_ip}/restart-service", response_model=RemoteOperationResponse)
-async def restart_node_service(
+def restart_node_service(
     worker_ip: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -177,7 +177,7 @@ async def restart_node_service(
 
 
 @router.post("/{worker_ip}/prune-docker", response_model=RemoteOperationResponse)
-async def prune_node_docker(
+def prune_node_docker(
     worker_ip: str,
     current_user: str = Depends(get_current_user),
 ):
