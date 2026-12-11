@@ -14,7 +14,7 @@
 This microservice combines a high-performance RESTful API backend with an ultra-responsive, zero-latency Cloud SaaS single-page application:
 
 *   **FastAPI (v0.110+):** Asynchronous Python framework providing RESTful API gateways, automatic OpenAPI/Swagger documentation (`/docs`), dependency injection, and high concurrency.
-*   **Modern Cloud SaaS SPA (HTML5 + CSS3 + Vanilla JS):** High-performance single page application (< 80MB Docker image, < 10MB runtime RAM) featuring a modern dark glassmorphic design system (`Inter` & `JetBrains Mono`), top HUD ribbon with cluster health pulse, command search palette (`Ctrl+P` / `Ctrl+K`), horizontal navigation pill bar for instant access to all 11 operational views, collapsible bottom diagnostic and output logs drawer (`Ctrl+J`), and responsive telemetry widgets.
+*   **Mission Control SPA (HTML5 + CSS3 + Vanilla JS ES6+):** High-performance zero-build single-page application (< 80MB Docker image) featuring Dark/Light themes (`Inter` & `JetBrains Mono`), grouped left sidebar navigation, Command Palette (`Ctrl+K` / `Ctrl+P`), Wallboard NOC mode (`Ctrl+Shift+W`), real-time SSE telemetry (`/api/v1/cluster/stream`), 2-step Safety Guard confirmation modals, collapsible bottom diagnostic drawer (`Ctrl+J` with 4 interactive filter tabs), and responsive desktop/mobile layouts (`1440×900` / `390×844`).
 *   **Redis (v5.0+):** Low-latency in-memory data store for live physical heartbeats (`physical_*`), worker resource limits (`invoker:*:resources`), operator credentials (`cluster:auth:users`), scheduling policies, and dead-letter queues (`cluster:dlq:tasks`).
 *   **Celery (v5.3+):** Asynchronous task and control protocol for real-time queue inspection (`active_queues`), worker signal delivery, scheduled delayed trial dispatch (`eta`), and cluster-wide Docker image broadcast synchronization (`force_docker_pull`).
 *   **Optuna & Hyperparameter Sweeps:** Multi-trial sweep aggregation, metric convergence tracking, real-time learning curves, and batch cancellation.
@@ -32,12 +32,12 @@ This microservice combines a high-performance RESTful API backend with an ultra-
 
 ```mermaid
 flowchart TD
-    subgraph UI_Layer [Frontend Layer - Modern Cloud SaaS SPA :8501]
-        Login[🔐 Auth Overlay] --> Console[⚡ NeuralForge Cloud Console]
-        Console --> Topbar[📑 Topbar: Cluster Health Pulse | Command Palette Ctrl+P | Quick Launch]
-        Console --> NavPills[🧭 Navigation Pills: Operations | Nodes | Dispatch | Tasks | FinOps...]
+    subgraph UI_Layer [Frontend Layer - Mission Control SPA :8501]
+        Login[🔐 Auth Overlay] --> Console[⚡ NeuralForge Mission Control]
+        Console --> Topbar[📑 Topbar: Breadcrumbs | Command Palette Ctrl+K | Quick Launch | Theme & Wallboard]
+        Console --> Sidebar[🧭 Left Sidebar: 11 Operational Views & Live Badges]
         Console --> Viewports[📊 11 Dynamic High-Performance Viewports]
-        Console --> TerminalDrawer[💻 Collapsible Bottom Diagnostic Drawer Ctrl+J]
+        Console --> TerminalDrawer[💻 Collapsible Bottom Drawer Ctrl+J: Problems / Output / Console / Terminal]
     end
 
     subgraph API_Layer [API Gateway - FastAPI :8001]
@@ -111,6 +111,8 @@ wyoloservice2_cluster_control/
 │   ├── states/                  # LoadUiSettings, WaitForApi, LaunchWorkbench
 │   └── static/                  # Modern Glassmorphic SPA (HTML5, CSS3, Vanilla JS views)
 ├── tests/api/  tests/ui/        # Dockerized pytest suites
+├── docs/web/                    # Reverse-engineered Web SPA docs (MD, HTML, DOCX), Mermaid diagrams & screenshots
+├── cluster_control_audit.csv    # End-to-end UI/API functionality audit matrix (63 items)
 ├── docker-compose.yml           # API + UI stack with healthchecks
 ├── Makefile                     # build / up / down / logs / test / push
 ├── control_host.env.example     # Runtime configuration template
@@ -210,6 +212,17 @@ make coverage  # Runs coverage analysis inside Docker container
 | `GET` | `/api/v1/tasks/history` | Historical trial logs with filtering and analytics | Yes |
 | `POST` | `/api/v1/tasks/{id}/cancel` | Emits immediate cancellation signal to stop a running trial | Yes |
 | `POST` | `/api/v1/cluster/images/broadcast-pull` | Triggers parallel Docker image pull broadcast to invokers | Yes |
+
+---
+
+## 📚 Web Interface Documentation (`docs/web/`)
+
+Comprehensive reverse-engineered documentation, architecture diagrams, real browser screenshots (`1440×900` desktop & `390×844` mobile), and validation reports are maintained in `docs/web/`:
+
+*   [DOCUMENTACION_PROYECTO.md](docs/web/DOCUMENTACION_PROYECTO.md) — Full technical & functional Markdown reference (Vanilla JS SPA architecture, state, routing, API/SSE contracts).
+*   [DOCUMENTACION_PROYECTO.html](docs/web/DOCUMENTACION_PROYECTO.html) — Interactive HTML documentation with architecture diagrams and visual evidence gallery.
+*   [Documentacion_y_Mockups_Web.docx](docs/web/Documentacion_y_Mockups_Web.docx) — Editorial Word technical specification (19 pages, visually validated).
+*   [cluster_control_audit.csv](cluster_control_audit.csv) — Exhaustive 63-item UI/API functionality audit matrix.
 
 ---
 
