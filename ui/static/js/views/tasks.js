@@ -189,6 +189,16 @@ window.ViewTasks = {
           </div>
         </div>
       </div>
+
+      <!-- Optuna Sweeps Section -->
+      <div class="card-section" style="margin-top: 16px;">
+        <div class="card-title">
+          <span>🎯 Optuna Hyperparameter Sweeps</span>
+        </div>
+        <div id="tasks-sweeps-container" class="table-responsive">
+          <div style="color: var(--vscode-fg-muted); font-size: 12px; padding: 12px;">Scanning Optuna sweeps...</div>
+        </div>
+      </div>
     `;
   },
 
@@ -209,7 +219,14 @@ window.ViewTasks = {
           const nodeStr = t.destination_node || t.worker_ip || "Auto";
           const model = t.model || "yolo";
           const trialsProg = t.progress ? `${t.progress.completed_trials || 0} / ${t.progress.total_trials || 0} trials` : "1 trial";
-          const epochsProg = t.epoch_progress ? `${t.epoch_progress.current_epoch || 0}/${t.epoch_progress.total_epochs || 300} epochs` : "";
+          let epochsProg = "";
+          if (typeof t.epoch_progress === "string" && t.epoch_progress.trim()) {
+            epochsProg = t.epoch_progress.includes("epoch") ? t.epoch_progress : `${t.epoch_progress} epochs`;
+          } else if (t.epoch_progress && typeof t.epoch_progress === "object") {
+            epochsProg = `${t.epoch_progress.current_epoch || 0}/${t.epoch_progress.total_epochs || t.total_epochs || 100} epochs`;
+          } else if (t.current_epoch !== undefined && t.total_epochs) {
+            epochsProg = `${t.current_epoch}/${t.total_epochs} epochs`;
+          }
           const podName = t.k8s_pod_name || "Pod";
           const podPhase = t.k8s_pod_phase || "Running";
           const dozzleUrl = t.dozzle_url || (t.worker_ip ? `http://${t.worker_ip}:8888` : null);
@@ -240,6 +257,7 @@ window.ViewTasks = {
                 <div style="display: flex; gap: 4px;">
                   ${dozzleBtn}
                   <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.viewLogs('${t.study_id}')">📜 Logs</button>
+                  <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.viewK8sEvents('${t.study_id}')">☸️ K8s</button>
                 </div>
               </td>
               <td>
@@ -334,6 +352,36 @@ window.ViewTasks = {
         }
       } catch (_) {}
 
+      // 4. Optuna Sweeps
+      try {
+        const swRes = await window.apiClient.getSweeps();
+        const sweeps = Array.isArray(swRes) ? swRes : (swRes.sweeps || []);
+        const swWrap = document.getElementById("tasks-sweeps-container");
+        if (swWrap) {
+          if (!sweeps.length) {
+            swWrap.innerHTML = `<div style="color: var(--vscode-fg-muted); font-size: 12px; padding: 12px;">No active or recent Optuna hyperparameter sweeps.</div>`;
+          } else {
+            swWrap.innerHTML = `
+              <table class="vscode-table">
+                <thead><tr><th>Sweep ID</th><th>Name</th><th>Status</th><th>Trials</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${sweeps.map(s => {
+                    const sid = s.sweep_id || s.study_id || s.id;
+                    return `<tr>
+                      <td><code>${escapeHtml(sid)}</code></td>
+                      <td><strong>${escapeHtml(s.study_name || sid)}</strong></td>
+                      <td><span class="badge badge-blue">${escapeHtml(s.status || 'active')}</span></td>
+                      <td>${s.completed_trials || 0} / ${s.total_trials || 1}</td>
+                      <td><button class="btn btn-danger btn-sm" onclick="window.ViewTasks.cancelSweep('${escapeHtml(sid)}')">🛑 Cancel Sweep</button></td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            `;
+          }
+        }
+      } catch (_) {}
+
     } catch (e) {
       document.getElementById("active-tasks-tbody").innerHTML = `
         <tr><td colspan="8" style="text-align: center; color: var(--vscode-btn-danger); padding: 16px;">
@@ -378,6 +426,35 @@ window.ViewTasks = {
       }
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Failed to retrieve logs: ${e.message}`);
+    }
+  },
+
+  async viewK8sEvents(studyId) {
+    window.workbench.logTerminal("INFO", `Fetching Kubernetes pod events for ${studyId}...`);
+    try {
+      const res = await window.apiClient.getTaskK8sEvents(studyId);
+      const events = res?.events || res || [];
+      const text = Array.isArray(events) && events.length
+        ? events.map(ev => typeof ev === "string" ? ev : `[${ev.type || 'Normal'}] ${ev.reason || ''}: ${ev.message || JSON.stringify(ev)}`).join("\n")
+        : JSON.stringify(res, null, 2);
+      window.workbench.logTerminal("INFO", `K8s Events (${studyId}): ${text}`);
+      alert(`Kubernetes Pod Events (${studyId}):\n\n${text}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Failed to fetch K8s events: ${e.message}`);
+      alert(`K8s events error: ${e.message}`);
+    }
+  },
+
+  async cancelSweep(sweepId) {
+    if (!confirm(`Cancel Optuna sweep '${sweepId}' and all its active trials?`)) return;
+    window.workbench.logTerminal("WARN", `Cancelling Optuna sweep ${sweepId}...`);
+    try {
+      await window.apiClient.cancelSweep(sweepId);
+      window.workbench.logTerminal("SUCCESS", `Sweep ${sweepId} cancelled.`);
+      await this.load();
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Failed to cancel sweep: ${e.message}`);
+      alert(`Cancel sweep failed: ${e.message}`);
     }
   },
 
