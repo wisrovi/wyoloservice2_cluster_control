@@ -19,7 +19,7 @@ from dto import (
 router = APIRouter()
 
 @router.get("/queues", response_model=QueueStatusResponse)
-async def get_celery_queues(current_user: str = Depends(get_current_user)):
+def get_celery_queues(current_user: str = Depends(get_current_user)):
     """Inspects pending tasks across all Celery dispatch queues.
 
     Args:
@@ -32,7 +32,7 @@ async def get_celery_queues(current_user: str = Depends(get_current_user)):
     return repo.get_celery_queues()
 
 @router.post("/queues/{task_id}/promote")
-async def promote_celery_task(
+def promote_celery_task(
     task_id: str,
     payload: PromoteTaskRequest = PromoteTaskRequest(),
     current_user: str = Depends(get_current_user),
@@ -57,7 +57,7 @@ async def promote_celery_task(
     return res
 
 @router.delete("/queues/{task_id}")
-async def delete_celery_task(task_id: str, current_user: str = Depends(get_current_user)):
+def delete_celery_task(task_id: str, current_user: str = Depends(get_current_user)):
     """Cancels and removes a pending task from Celery queues before execution.
 
     Args:
@@ -77,7 +77,7 @@ async def delete_celery_task(task_id: str, current_user: str = Depends(get_curre
     return res
 
 @router.post("/queues/batch-delete", response_model=BatchDeleteQueuedTasksResponse)
-async def batch_delete_celery_tasks(
+def batch_delete_celery_tasks(
     payload: BatchDeleteQueuedTasksRequest,
     current_user: str = Depends(get_current_user),
 ):
@@ -94,7 +94,7 @@ async def batch_delete_celery_tasks(
     return repo.delete_celery_tasks_batch(payload.task_ids, user=current_user)
 
 @router.post("/queues/{task_id}/reassign")
-async def reassign_celery_task(
+def reassign_celery_task(
     task_id: str,
     payload: ReassignTaskRequest = ReassignTaskRequest(),
     current_user: str = Depends(get_current_user),
@@ -119,7 +119,7 @@ async def reassign_celery_task(
     return res
 
 @router.get("/sweeps", response_model=SweepsListResponse)
-async def get_optuna_sweeps(current_user: str = Depends(get_current_user)):
+def get_optuna_sweeps(current_user: str = Depends(get_current_user)):
     """Retrieves all aggregated Optuna sweeps, trials, and convergence metrics.
 
     Args:
@@ -132,7 +132,7 @@ async def get_optuna_sweeps(current_user: str = Depends(get_current_user)):
     return repo.list_optuna_sweeps()
 
 @router.post("/sweeps/{sweep_name}/cancel", response_model=SweepActionResponse)
-async def cancel_optuna_sweep(
+def cancel_optuna_sweep(
     sweep_name: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -149,7 +149,7 @@ async def cancel_optuna_sweep(
     return repo.cancel_optuna_sweep(sweep_name, user=current_user)
 
 @router.get("/quarantine", response_model=QuarantineListResponse)
-async def get_quarantined_tasks(current_user: str = Depends(get_current_user)):
+def get_quarantined_tasks(current_user: str = Depends(get_current_user)):
     """Retrieves tasks isolated in the Dead Letter Queue (DLQ).
 
     Args:
@@ -162,7 +162,7 @@ async def get_quarantined_tasks(current_user: str = Depends(get_current_user)):
     return repo.list_quarantined_tasks()
 
 @router.post("/quarantine/{task_id}/retry", response_model=QuarantineActionResponse)
-async def retry_quarantined_task(
+def retry_quarantined_task(
     task_id: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -179,7 +179,7 @@ async def retry_quarantined_task(
     return repo.retry_quarantined_task(task_id, user=current_user)
 
 @router.delete("/quarantine/{task_id}", response_model=QuarantineActionResponse)
-async def purge_quarantined_task(
+def purge_quarantined_task(
     task_id: str,
     current_user: str = Depends(get_current_user),
 ):
