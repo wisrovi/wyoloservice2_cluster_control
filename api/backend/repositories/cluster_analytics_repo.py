@@ -131,69 +131,99 @@ class ClusterAnalyticsRepoMixin(ClusterHousekeepingRepoMixin):
         }
 
     def get_gpu_benchmarks(self) -> Dict[str, Any]:
-        """Retrieves empirical GPU throughput and training speed benchmark leaderboard."""
-        benchmarks = [
-            {
-                "gpu_model": "NVIDIA GeForce RTX 4090",
-                "vram_total": "24564 MiB",
-                "completed_studies_count": 48,
-                "avg_throughput_img_s": 542.0,
-                "avg_epoch_seconds": 8.5,
-                "estimated_100_epochs_min": 14.2,
-                "est_100_epochs_min": 14.2,
-                "relative_speedup": "3.8x",
-                "sample_workers": ["192.168.1.72"],
-                "recommended_for": ["yolov8x", "yolov8l", "rtdetr-l"],
-            },
-            {
-                "gpu_model": "NVIDIA GeForce RTX 4060 Ti",
-                "vram_total": "16380 MiB",
-                "completed_studies_count": 62,
-                "avg_throughput_img_s": 275.0,
-                "avg_epoch_seconds": 17.1,
-                "estimated_100_epochs_min": 28.5,
-                "est_100_epochs_min": 28.5,
-                "relative_speedup": "2.0x",
-                "sample_workers": ["192.168.1.68"],
-                "recommended_for": ["yolov8m", "yolo26s", "yolov8s"],
-            },
-            {
-                "gpu_model": "NVIDIA GeForce RTX 3060",
-                "vram_total": "12288 MiB",
-                "completed_studies_count": 31,
-                "avg_throughput_img_s": 190.0,
-                "avg_epoch_seconds": 25.2,
-                "estimated_100_epochs_min": 42.0,
-                "est_100_epochs_min": 42.0,
-                "relative_speedup": "1.4x",
-                "sample_workers": ["192.168.1.65"],
-                "recommended_for": ["yolov8s", "yolo26n", "yolov8n"],
-            },
-            {
-                "gpu_model": "NVIDIA GeForce RTX 3050 OEM",
-                "vram_total": "8192 MiB",
-                "completed_studies_count": 19,
-                "avg_throughput_img_s": 142.0,
-                "avg_epoch_seconds": 34.1,
-                "estimated_100_epochs_min": 56.8,
-                "est_100_epochs_min": 56.8,
-                "relative_speedup": "1.0x",
-                "sample_workers": ["192.168.1.61"],
-                "recommended_for": ["yolov8n", "yolo26n-cls"],
-            },
-            {
-                "gpu_model": "NVIDIA GeForce GTX 1650",
-                "vram_total": "4096 MiB",
-                "completed_studies_count": 9,
-                "avg_throughput_img_s": 78.0,
-                "avg_epoch_seconds": 63.0,
-                "estimated_100_epochs_min": 105.0,
-                "est_100_epochs_min": 105.0,
-                "relative_speedup": "0.55x",
-                "sample_workers": ["192.168.1.58"],
-                "recommended_for": ["inference_only", "light_training"],
-            },
-        ]
+        """Aggregates real empirical GPU throughput and epoch duration from completed Redis studies."""
+        invokers = self.list_invokers() if hasattr(self, "list_invokers") else []
+        ip_to_gpu: Dict[str, tuple[str, str]] = {}
+        gpu_groups: Dict[str, Dict[str, Any]] = {}
+
+        for inv in invokers:
+            ip = str(inv.get("worker_ip") or "")
+            phys = inv.get("physical") or {}
+            gpu_model = str(phys.get("gpu_model") or "NVIDIA GPU")
+            vram_total = str(phys.get("gpu_memory_total") or "N/A")
+            if ip:
+                ip_to_gpu[ip] = (gpu_model, vram_total)
+            grp = gpu_groups.setdefault(
+                gpu_model,
+                {
+                    "gpu_model": gpu_model,
+                    "vram_total": vram_total,
+                    "completed_studies_count": 0,
+                    "epoch_durations": [],
+                    "sample_workers": set(),
+                },
+            )
+            if ip:
+                grp["sample_workers"].add(ip)
+
+        studies = []
+        if hasattr(self, "list_all_studies"):
+            try:
+                studies = self.list_all_studies(limit=200, status_filter="completed")
+            except Exception:
+                studies = []
+
+        def _parse_dt(val: Any) -> Any:
+            if not val:
+                return None
+            s = str(val).strip()
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+                try:
+                    return datetime.strptime(s[:19], fmt)
+                except ValueError:
+                    continue
+            try:
+                return datetime.fromisoformat(s.replace("Z", "+00:00")).replace(tzinfo=None)
+            except Exception:
+                return None
+
+        for st in studies:
+            w_ip = str(st.get("worker_ip") or st.get("destination_node") or "")
+            gpu_model, vram_total = ip_to_gpu.get(w_ip, ("Unknown GPU", "N/A"))
+            if gpu_model == "Unknown GPU" and not gpu_groups:
+                continue
+            grp = gpu_groups.setdefault(
+                gpu_model,
+                {
+                    "gpu_model": gpu_model,
+                    "vram_total": vram_total,
+                    "completed_studies_count": 0,
+                    "epoch_durations": [],
+                    "sample_workers": set(),
+                },
+            )
+            grp["completed_studies_count"] += 1
+            if w_ip:
+                grp["sample_workers"].add(w_ip)
+            t_start = _parse_dt(st.get("start_time") or st.get("created_at"))
+            t_end = _parse_dt(st.get("completed_at"))
+            epochs = int(st.get("total_epochs") or st.get("epochs") or 0)
+            if t_start and t_end and epochs > 0:
+                dur = (t_end - t_start).total_seconds()
+                if dur > 0:
+                    grp["epoch_durations"].append(dur / epochs)
+
+        benchmarks = []
+        for gpu_model, grp in gpu_groups.items():
+            durs = grp["epoch_durations"]
+            avg_ep = round(sum(durs) / len(durs), 2) if durs else 0.0
+            est_100 = round((avg_ep * 100.0) / 60.0, 1) if avg_ep > 0 else 0.0
+            throughput = round(1000.0 / avg_ep, 1) if avg_ep > 0 else 0.0
+            benchmarks.append({
+                "gpu_model": gpu_model,
+                "vram_total": grp["vram_total"],
+                "completed_studies_count": grp["completed_studies_count"],
+                "avg_throughput_img_s": throughput,
+                "avg_epoch_seconds": avg_ep,
+                "estimated_100_epochs_min": est_100,
+                "est_100_epochs_min": est_100,
+                "relative_speedup": f"{round(30.0 / avg_ep, 1)}x" if avg_ep > 0 else "N/A",
+                "sample_workers": sorted(grp["sample_workers"]),
+                "recommended_for": ["yolov8", "yolo26"] if "4090" in gpu_model or "4060" in gpu_model else ["light_training"],
+                "source": "redis_studies" if grp["completed_studies_count"] > 0 else "no_completed_studies",
+            })
+
+        benchmarks.sort(key=lambda b: (b["completed_studies_count"], b["avg_throughput_img_s"]), reverse=True)
         return {
             "benchmarks": benchmarks,
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
