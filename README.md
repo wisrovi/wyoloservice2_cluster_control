@@ -1,6 +1,6 @@
 # 🎛️ NeuralForge Cluster Admin (`wyoloservice2_cluster_control`)
 
-![Version](https://img.shields.io/badge/version-3.3.0-blue.svg)
+![Version](https://img.shields.io/badge/version-3.3.2-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 ![Python](https://img.shields.io/badge/python-3.10-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)
@@ -222,6 +222,19 @@ make coverage  # Runs coverage analysis inside Docker container
 ---
 
 ## 📝 Changelog
+
+### v3.3.2 (2026-12-11)
+*   **Full UI/API Contract Audit & Remediation (`cluster_control_audit.csv`):**
+    *   Fixed broken Card View `Drain` button (`nodes.js`), Proactive Alerts thermal/queued checks (`overview.js`), string/object `epoch_progress` parsing (`tasks.js`), and `POST /api/v1/cluster/webhook/test` URL override & delivery verification (`overview_router.py`, `cluster_webhook_repo.py`, `settings.js`).
+    *   Connected live `/api/v1/cluster/health` probes (Redis latency, Samba TCP, MinIO HTTP, Celery status) to `overview.js` Infrastructure Health Monitor and topology graph, and live Samba status/latency to `storage.js`.
+    *   Implemented interactive bottom panel tabs (`PROBLEMAS`, `OUTPUT`, `CONSOLA`, `TERMINAL`), Node Diagnose & Restart actions (`nodes.js`), Optuna Sweeps & K8s Events (`tasks.js`), Docker/K8s Image Sync Status (`storage.js`), and K8s Stale Pod Purge & Smoke Test (`settings.js`).
+
+### v3.3.1 (2026-12-11)
+*   **High-Concurrency Event Loop & Redis/Celery Performance Overhaul:**
+    *   Eliminated N+1 Celery `control.inspect().active_queues()` broadcasts in `InvokersRepoMixin.list_invokers()` by batching queue discovery into a single cached probe (`_get_live_celery_queues`), reducing response time from ~9.1s to <100ms.
+    *   Added in-memory pre-indexing (`_wyolo_index`) in `StudiesRepoMixin.list_all_studies()` and fast active-status pre-filtering in `list_active_tasks()`, eliminating thousands of redundant Redis `KEYS` scans.
+    *   Converted blocking synchronous FastAPI route handlers (`async def` -> `def`) across all API routers so Uvicorn runs them in the worker threadpool without blocking `/health` or SSE streams; eliminated duplicate `list_invokers()` calls in `stream_cluster_telemetry` and `get_cluster_health()`.
+    *   Added `do_HEAD` support in `ui/server.py`, overlap guards (`_telemetryInFlight`) in `app.js` background polling, and clean SSE/polling teardown on `logout()`.
 
 ### v3.3.0 (2026-12-10)
 *   **Mission Control Redesign & Real-Time SSE:** Added Server-Sent Events (`/api/v1/cluster/stream`), live cluster topology graph (`/api/v1/cluster/topology`), proactive anomaly alerts, Bento Node Cards view, Light/Dark theme toggle, Wallboard NOC mode (`Ctrl+Shift+W`), `Ctrl+K` command palette, 2-step Safety Guard confirmation modal, Toast notifications, Audit CSV export, login rate limiting, and `backend.reset_admin` CLI recovery utility.
