@@ -298,7 +298,10 @@ window.ViewOverview = {
 
   async load() {
     try {
-      const overview = await window.apiClient.getOverview();
+      const [overview, healthRes] = await Promise.all([
+        window.apiClient.getOverview(),
+        window.apiClient.getHealth().catch(() => null),
+      ]);
       const nodes = overview.invokers || overview.workers || [];
 
       // Fetch active tasks directly to ensure complete fidelity
@@ -307,6 +310,39 @@ window.ViewOverview = {
         const tasksRes = await window.apiClient.getActiveTasks();
         activeTasks = Array.isArray(tasksRes) ? tasksRes : (tasksRes.tasks || []);
       } catch (_) {}
+
+      // Update Infrastructure Health Monitor & Watchdog card dynamically
+      const infraEl = document.getElementById("overview-infra-health");
+      if (infraEl && healthRes) {
+        const rOk = healthRes.redis_status === "healthy";
+        const sOk = healthRes.storage_samba?.status === "healthy";
+        const mOk = healthRes.storage_minio?.status === "healthy";
+        const cOk = healthRes.celery_broker_status === "healthy";
+        const badgeHtml = (ok, okTxt, errTxt) =>
+          `<span style="color: ${ok ? '#10B981' : '#EF4444'}; font-weight: 600;">● ${escapeHtml(ok ? okTxt : errTxt)}</span>`;
+        infraEl.innerHTML = `
+          <div style="display: flex; justify-content: space-between;">
+            <span>FastAPI Backend Gateway (:8001):</span>
+            ${badgeHtml(true, "Online (Healthy)", "Offline")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>Redis Cluster Broker & Telemetry:</span>
+            ${badgeHtml(rOk, `Connected (${healthRes.redis_latency_ms ?? 0}ms)`, "Unreachable")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>Samba CIFS Share:</span>
+            ${badgeHtml(sOk, healthRes.storage_samba?.message || "Mounted", healthRes.storage_samba?.message || "Unreachable")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>MinIO S3 Artifact Store:</span>
+            ${badgeHtml(mOk, healthRes.storage_minio?.message || "Ready", healthRes.storage_minio?.message || "Unreachable")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>Celery Worker Broker:</span>
+            ${badgeHtml(cOk, "Active", "No Workers")}
+          </div>
+        `;
+      }
 
       const totalNodes = overview.total_nodes ?? nodes.length ?? 0;
       const onlineNodes = overview.online_nodes ?? nodes.filter(n => n.status === "online").length;
@@ -325,16 +361,23 @@ window.ViewOverview = {
 
       // Proactive Alerts Banner
       const alerts = [];
-      const hotNodes = nodes.filter(n => (n.nvml?.gpu_temp || n.gpu_temp || 0) >= 85);
+      const hotNodes = nodes.filter(n => {
+        const t = n.physical?.gpu_temp_c ?? n.physical?.gpu_temperature_c ?? n.nvml?.gpu_temp ?? n.gpu_temp ?? 0;
+        return Number(t) >= 85;
+      });
       if (hotNodes.length) {
-        alerts.push(`🔥 Temperatura crítica (>=85°C) en ${hotNodes.map(n => n.hostname || n.ip).join(", ")}`);
+        alerts.push(`🔥 Temperatura crítica (>=85°C) en ${hotNodes.map(n => n.hostname || n.worker_ip || n.ip).join(", ")}`);
       }
       const offlineCount = nodes.filter(n => n.status && n.status !== "online").length;
       if (offlineCount > 0) {
         alerts.push(`⚠️ ${offlineCount} nodo(s) fuera de línea detectados`);
       }
-      if ((overview.queued_tasks_count || 0) > 0 && activeNodes === 0) {
-        alerts.push(`⏳ Hay ${overview.queued_tasks_count} tareas en cola sin invokers activos`);
+      const queuedCount = (this.queuedData && this.queuedData.length)
+        || (window.workbench?.cachedQueuedTasks && window.workbench.cachedQueuedTasks.length)
+        || overview.queued_tasks_count
+        || 0;
+      if (queuedCount > 0 && activeNodes === 0) {
+        alerts.push(`⏳ Hay ${queuedCount} tareas en cola sin invokers activos`);
       }
       const alertBanner = document.getElementById("overview-alerts-banner");
       if (alertBanner) {
