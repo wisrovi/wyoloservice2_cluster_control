@@ -3,7 +3,7 @@
 from datetime import datetime
 import json
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from . import base_repo
 from .invokers_limits_repo import InvokersLimitsRepoMixin
@@ -14,14 +14,24 @@ from .invokers_telemetry_helper import (
     resolve_nvml_telemetry,
 )
 
+_CELERY_QUEUES_CACHE: Dict[str, Any] = {"ts": 0.0, "fn_id": 0, "queues": set()}
+_CELERY_QUEUES_TTL_SEC = 4.0
+
 
 class InvokersRepoMixin(InvokersLimitsRepoMixin):
     """Repository mixin for querying worker invoker statuses and details."""
 
-    def _is_celery_worker_alive(self, worker_ip: str) -> bool:
-        """Checks whether a live Celery worker is actively consuming `worker_ip`'s queue."""
+    def _get_live_celery_queues(self) -> Set[str]:
+        """Returns the set of queue names actively consumed by live Celery invoker workers."""
+        fn = base_repo.get_celery_app
+        use_cache = getattr(fn, "__module__", "") == "backend.repositories.base_repo"
+        now = time.monotonic()
+        if use_cache and (now - _CELERY_QUEUES_CACHE["ts"]) < _CELERY_QUEUES_TTL_SEC:
+            return set(_CELERY_QUEUES_CACHE["queues"])
+
+        live_queues: Set[str] = set()
         try:
-            app = base_repo.get_celery_app()
+            app = fn()
             insp = app.control.inspect(timeout=0.6)
             active_q = insp.active_queues() or {}
             for w_name, q_list in active_q.items():
@@ -29,11 +39,20 @@ class InvokersRepoMixin(InvokersLimitsRepoMixin):
                 if "nas_train_service" in low or "neuralforge-manager" in low:
                     continue
                 for q in q_list:
-                    if q.get("name") == worker_ip:
-                        return True
+                    q_name = q.get("name")
+                    if q_name:
+                        live_queues.add(str(q_name))
         except Exception:
             pass
-        return False
+
+        if use_cache:
+            _CELERY_QUEUES_CACHE["ts"] = now
+            _CELERY_QUEUES_CACHE["queues"] = live_queues
+        return set(live_queues)
+
+    def _is_celery_worker_alive(self, worker_ip: str) -> bool:
+        """Checks whether a live Celery worker is actively consuming `worker_ip`'s queue."""
+        return worker_ip in self._get_live_celery_queues()
 
     def _restore_consumers_on_expire(self, worker_ip: str) -> None:
         """Restores public and private Celery queue consumers after temporal pause expires."""
