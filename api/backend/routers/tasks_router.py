@@ -14,7 +14,7 @@ router.include_router(queues_router)
 router.include_router(analysis_router)
 
 @router.get("/active", response_model=List[Dict[str, Any]])
-async def get_active_tasks(current_user: str = Depends(get_current_user)):
+def get_active_tasks(current_user: str = Depends(get_current_user)):
     """Returns all currently running training studies in the cluster.
 
     Args:
@@ -27,7 +27,7 @@ async def get_active_tasks(current_user: str = Depends(get_current_user)):
     return repo.list_active_tasks()
 
 @router.get("/history", response_model=List[Dict[str, Any]])
-async def get_task_history(
+def get_task_history(
     limit: int = Query(50, ge=1, le=500),
     search: Optional[str] = Query(None),
     author: Optional[str] = Query(None),
@@ -58,7 +58,7 @@ async def get_task_history(
     )
 
 @router.post("/quick-launch")
-async def quick_launch_task(
+def quick_launch_task(
     payload: QuickLaunchRequest,
     current_user: str = Depends(get_current_user),
 ):
@@ -87,7 +87,7 @@ async def quick_launch_task(
     )
 
 @router.post("/{study_id}/cancel")
-async def cancel_study_task(
+def cancel_study_task(
     study_id: str,
     current_user: str = Depends(get_current_user),
 ):
