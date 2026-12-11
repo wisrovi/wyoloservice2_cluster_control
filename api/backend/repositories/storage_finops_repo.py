@@ -2,6 +2,8 @@
 
 from datetime import datetime
 import json
+import os
+import shutil
 import socket
 import time
 from typing import Any, Dict
@@ -15,8 +17,9 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
 
     def get_cluster_storage(self) -> Dict[str, Any]:
         """Inspects Samba CIFS and MinIO S3 storage health and capacity."""
-        cifs_used_gb = 450.0
-        cifs_total_gb = 2000.0
+        cifs_used_gb = 0.0
+        cifs_total_gb = 0.0
+        cifs_perms = "TCP probe only (no local mount)"
         t0 = time.time()
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -27,17 +30,30 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             cifs_mount_online = False
         cifs_latency_ms = round((time.time() - t0) * 1000, 2)
 
+        for mount_cand in ("/home/yolo/shared", "/wyolo/control_server/datasets", "/mnt/datasets", "/datasets"):
+            if os.path.isdir(mount_cand):
+                try:
+                    du = shutil.disk_usage(mount_cand)
+                    cifs_total_gb = round(du.total / (1024 ** 3), 1)
+                    cifs_used_gb = round(du.used / (1024 ** 3), 1)
+                    cifs_perms = "read/write (mounted)"
+                    break
+                except Exception:
+                    pass
+
         raw_cache = self.client.get("cluster:storage:cifs_cache")
-        if raw_cache:
+        if raw_cache and cifs_total_gb == 0.0:
             try:
                 cifs_meta = json.loads(raw_cache.decode("utf-8"))
-                cifs_used_gb = cifs_meta.get("used_gb", 450.0)
-                cifs_total_gb = cifs_meta.get("total_gb", 2000.0)
+                cifs_used_gb = float(cifs_meta.get("used_gb", 0.0))
+                cifs_total_gb = float(cifs_meta.get("total_gb", 0.0))
+                cifs_perms = "read/write (redis cache)"
             except Exception:
                 pass
 
-        minio_used_gb = 85.4
-        minio_total_gb = 1000.0
+        minio_used_gb = 0.0
+        minio_total_gb = 0.0
+        minio_objects = 0
         minio_endpoint = f"http://{settings.CONTROL_HOST}:23439"
         t1 = time.time()
         try:
@@ -48,11 +64,21 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             minio_online = False
         minio_latency_ms = round((time.time() - t1) * 1000, 2)
 
-        cifs_free = round(cifs_total_gb - cifs_used_gb, 1)
-        cifs_percent = round((cifs_used_gb / cifs_total_gb) * 100.0, 1)
+        raw_minio_cache = self.client.get("cluster:storage:minio_cache")
+        if raw_minio_cache:
+            try:
+                m_meta = json.loads(raw_minio_cache.decode("utf-8"))
+                minio_used_gb = float(m_meta.get("used_gb", 0.0))
+                minio_total_gb = float(m_meta.get("total_gb", 0.0))
+                minio_objects = int(m_meta.get("objects_count", 0))
+            except Exception:
+                pass
 
-        minio_free = round(minio_total_gb - minio_used_gb, 1)
-        minio_percent = round((minio_used_gb / minio_total_gb) * 100.0, 1)
+        cifs_free = round(max(cifs_total_gb - cifs_used_gb, 0.0), 1)
+        cifs_percent = round((cifs_used_gb / cifs_total_gb) * 100.0, 1) if cifs_total_gb > 0 else 0.0
+
+        minio_free = round(max(minio_total_gb - minio_used_gb, 0.0), 1)
+        minio_percent = round((minio_used_gb / minio_total_gb) * 100.0, 1) if minio_total_gb > 0 else 0.0
 
         volumes = [{
             "name": "samba_datasets",
@@ -66,14 +92,14 @@ class StorageFinopsRepoMixin(ClusterFinopsRepoMixin):
             "percent_used": cifs_percent,
             "usage_percent": cifs_percent,
             "latency_ms": cifs_latency_ms,
-            "permissions": "read/write",
+            "permissions": cifs_perms,
         }]
         minio_buckets = [{
             "name": "train-service",
             "bucket_name": "train-service",
             "endpoint": minio_endpoint,
             "status": "healthy" if minio_online else "offline",
-            "objects_count": 1420,
+            "objects_count": minio_objects,
             "size_mb": round(minio_used_gb * 1024.0, 1),
             "total_gb": minio_total_gb,
             "used_gb": minio_used_gb,
