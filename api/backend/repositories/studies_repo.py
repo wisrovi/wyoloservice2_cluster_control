@@ -3,7 +3,7 @@
 from typing import Any, Dict, List, Optional
 
 from .studies_details_repo import StudiesDetailsRepoMixin
-from .studies_metrics_helper import extract_study_id_from_wyolo_key
+from .studies_metrics_helper import extract_study_id_from_wyolo_key, safe_json_loads
 
 
 class StudiesRepoMixin(StudiesDetailsRepoMixin):
@@ -15,19 +15,34 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
         Returns:
             List[Dict[str, Any]]: Active running studies sorted newest first.
         """
-        candidate_ids = set()
+        direct_ids = set()
 
         for raw_id in self.client.smembers("cluster:active_tasks") or []:
             s_id = raw_id.decode("utf-8") if isinstance(raw_id, bytes) else str(raw_id)
             if s_id:
-                candidate_ids.add(s_id)
+                direct_ids.add(s_id)
 
-        for pattern in ("study:*:active_trial", "study:*:config"):
-            for k in self.client.keys(pattern) or []:
-                k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
-                parts = k_str.split(":")
-                if len(parts) >= 2 and parts[1]:
-                    candidate_ids.add(parts[1])
+        for k in self.client.keys("study:*:active_trial") or []:
+            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+            parts = k_str.split(":")
+            if len(parts) >= 2 and parts[1]:
+                direct_ids.add(parts[1])
+
+        candidate_ids = set(direct_ids)
+        for k in self.client.keys("study:*:config") or []:
+            k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
+            parts = k_str.split(":")
+            if len(parts) >= 2 and parts[1] and parts[1] not in direct_ids:
+                s_id = parts[1]
+                prog = safe_json_loads(self.client.get(f"study:{s_id}:progress"))
+                cfg = safe_json_loads(self.client.get(f"study:{s_id}:config"))
+                c_meta = safe_json_loads(self.client.get(f"celery-task-meta-{s_id}"))
+                if (
+                    str(prog.get("status") or "").lower() == "running"
+                    or str(cfg.get("status") or "").lower() == "running"
+                    or str(c_meta.get("status") or "").upper() == "STARTED"
+                ):
+                    candidate_ids.add(s_id)
 
         tasks: List[Dict[str, Any]] = []
         for study_id in candidate_ids:
@@ -93,12 +108,23 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
             if len(parts) >= 2 and parts[1]:
                 study_ids.add(parts[1])
 
+        wyolo_index: Dict[str, Dict[str, List[str]]] = {
+            "wyolo:request": {},
+            "wyolo:results": {},
+            "wyolo:errors": {},
+        }
         for pattern in ("wyolo:request:*", "wyolo:results:*", "wyolo:errors:*"):
+            prefix = pattern[:-2]
+            bucket = wyolo_index[prefix]
             for k in (self.client.keys(pattern) or []):
                 k_str = k.decode("utf-8") if isinstance(k, bytes) else str(k)
                 s_id = extract_study_id_from_wyolo_key(k_str)
                 if s_id:
                     study_ids.add(s_id)
+                    bucket.setdefault(s_id, []).append(k_str)
+                for seg in k_str.split(":")[2:]:
+                    if seg and seg != s_id:
+                        bucket.setdefault(seg, []).append(k_str)
 
         if not study_ids:
             synthetic_seeds = [
@@ -155,7 +181,7 @@ class StudiesRepoMixin(StudiesDetailsRepoMixin):
         studies: List[Dict[str, Any]] = []
         seen_canonical_ids: set[str] = set()
         for s_id in study_ids:
-            details = self.get_study_details(s_id)
+            details = self.get_study_details(s_id, _wyolo_index=wyolo_index)
             if not details:
                 continue
             canon_id = str(details.get("study_id") or s_id)
