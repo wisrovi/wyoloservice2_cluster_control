@@ -60,7 +60,7 @@ def _safe_audit_log(action: str, target: str, user: str, details: str, status_st
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, request: Request):
+def login(payload: LoginRequest, request: Request):
     """Logs in with username and password, validating against Redis credentials.
 
     Args:
@@ -110,7 +110,7 @@ async def login(payload: LoginRequest, request: Request):
     )
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: str = Depends(get_current_user)):
+def get_me(current_user: str = Depends(get_current_user)):
     """Returns currently authenticated user.
 
     Args:
@@ -122,7 +122,7 @@ async def get_me(current_user: str = Depends(get_current_user)):
     return UserResponse(username=current_user, authenticated=True)
 
 @router.post("/change-password")
-async def change_password(
+def change_password(
     payload: PasswordChangeRequest,
     current_user: str = Depends(get_current_user),
 ):
