@@ -319,7 +319,13 @@ window.ViewHistory = {
       const st = (h.status || "completed").toLowerCase();
       const badge = st === "completed"
         ? '<span class="badge badge-green">Completed</span>'
-        : (st === "running" ? '<span class="badge badge-blue">Running</span>' : '<span class="badge badge-red">Failed</span>');
+        : (st === "running"
+          ? '<span class="badge badge-blue">Running</span>'
+          : (st === "cancelled"
+            ? '<span class="badge badge-amber">Cancelled</span>'
+            : (st === "queued"
+              ? '<span class="badge badge-blue">Queued</span>'
+              : '<span class="badge badge-red">Failed</span>')));
 
       return `
         <tr>
