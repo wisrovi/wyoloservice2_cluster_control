@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.2] - 2026-12-11
+
+### Fixed & Added
+- **UI/API Contract Fixes:** Fixed Bento Card `Drain` action (`nodes.js`), Proactive Alert Banner thermal/queue field mapping (`overview.js`), `epoch_progress` string parsing (`tasks.js`), `history.js` cancelled/queued status badges, `audit.js` error reporting, `invokers_ops_repo.py` dict-wrapped `gpu_processes` handling, and `POST /api/v1/cluster/webhook/test` explicit `webhook_url` override & failure detection (`overview_router.py`, `cluster_webhook_repo.py`, `settings.js`).
+- **Live Telemetry Wiring:** Connected `overview.js` Infrastructure Health Monitor and `get_cluster_topology` to real `/api/v1/cluster/health` Samba/MinIO/Redis/Celery probes (`cluster_health_repo.py`), and updated `storage.js` Samba status & latency cards dynamically.
+- **Completed Missing UI Controls:** Implemented bottom drawer tab filtering (`PROBLEMAS`, `OUTPUT`, `CONSOLA`, `TERMINAL` in `index.html` & `app.js`), Node `Diagnose` & `Restart Service` (`nodes.js`), `Optuna Sweeps` & `K8s Events` (`tasks.js`), `Docker/K8s Image Sync Status` (`storage.js`), and `Purge Stale K8s Pods` & `Cluster Smoke Test` (`settings.js`).
+
+## [3.3.1] - 2026-12-11
+
+### Fixed
+- **Celery N+1 Broadcast Bottleneck (`invokers_repo.py`, `cluster_health_repo.py`):** Replaced per-invoker `control.inspect().active_queues()` calls with a single batched `_get_live_celery_queues()` query with short-TTL caching (bypassed for test mocks) and avoided duplicate `list_invokers()` calls in `get_cluster_health()` and SSE telemetry ticks.
+- **Redis `KEYS` Scan Amplification (`studies_repo.py`, `studies_details_repo.py`):** Added fast active-status pre-filtering in `list_active_tasks()` and a single-pass `_wyolo_index` lookup in `list_all_studies()` / `get_study_details()` to avoid thousands of repeated `wyolo:*` scans.
+- **FastAPI Event Loop Blocking (`api/backend/routers/*.py`):** Converted synchronous Redis/Celery route handlers from `async def` to `def` so Uvicorn executes them in the threadpool instead of stalling `/health` and concurrent requests; added `asyncio.CancelledError` handling to SSE `event_generator()`.
+- **Frontend Polling & HTTP HEAD Support (`ui/server.py`, `ui/static/js/app.js`):** Added `do_HEAD` handler for `/health` and static files, added `_telemetryInFlight` guard to prevent overlapping polling requests, and ensured `logout()` closes `sseSource` and clears `pollInterval`.
+
 ## [3.3.0] - 2026-12-10
 
 ### Added
