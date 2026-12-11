@@ -62,7 +62,7 @@ def _validate_physical_caps(
 
 
 @router.get("", response_model=List[Dict[str, Any]])
-async def list_invokers(current_user: str = Depends(get_current_user)):
+def list_invokers(current_user: str = Depends(get_current_user)):
     """Lists all invoker nodes with physical telemetry and dynamic limits.
 
     Args:
@@ -76,7 +76,7 @@ async def list_invokers(current_user: str = Depends(get_current_user)):
 
 
 @router.get("/{worker_ip}")
-async def get_invoker_detail(worker_ip: str, current_user: str = Depends(get_current_user)):
+def get_invoker_detail(worker_ip: str, current_user: str = Depends(get_current_user)):
     """Returns detailed information for a single invoker node.
 
     Args:
@@ -97,7 +97,7 @@ async def get_invoker_detail(worker_ip: str, current_user: str = Depends(get_cur
 
 
 @router.put("/{worker_ip}/limits")
-async def update_limits(
+def update_limits(
     worker_ip: str,
     payload: InvokerLimitsUpdate,
     current_user: str = Depends(get_current_user),
@@ -143,7 +143,7 @@ async def update_limits(
 
 
 @router.post("/batch-limits")
-async def batch_update_limits(
+def batch_update_limits(
     payload: BatchLimitsUpdate,
     current_user: str = Depends(get_current_user),
 ):
