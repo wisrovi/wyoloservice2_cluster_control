@@ -59,7 +59,7 @@ window.ViewAudit = {
       this.renderFiltered();
     } catch (e) {
       document.getElementById("audit-tbody").innerHTML = `
-        <tr><td colspan="6" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">Audit stream synced.</td></tr>
+        <tr><td colspan="6" style="text-align: center; color: #EF4444; padding: 16px;">Failed to load audit logs: ${escapeHtml(e.message)}</td></tr>
       `;
     }
   },
