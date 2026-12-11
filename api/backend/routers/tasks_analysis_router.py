@@ -18,7 +18,7 @@ from dto import (
 router = APIRouter()
 
 @router.post("/compare")
-async def compare_studies(
+def compare_studies(
     payload: StudyCompareRequest,
     current_user: str = Depends(get_current_user),
 ):
@@ -35,7 +35,7 @@ async def compare_studies(
     return repo.compare_studies(study_ids=payload.study_ids)
 
 @router.get("/{study_id}/reproducibility", response_model=ReproducibilityManifestResponse)
-async def get_study_reproducibility(
+def get_study_reproducibility(
     study_id: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -52,7 +52,7 @@ async def get_study_reproducibility(
     return repo.get_study_reproducibility(study_id=study_id)
 
 @router.get("/{study_id}/metrics", response_model=List[Dict[str, Any]])
-async def get_study_metrics(
+def get_study_metrics(
     study_id: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -69,7 +69,7 @@ async def get_study_metrics(
     return repo.get_study_trials_metrics(study_id=study_id)
 
 @router.get("/{study_id}/logs")
-async def get_task_logs(
+def get_task_logs(
     study_id: str,
     limit: int = Query(200, ge=10, le=1000),
     current_user: str = Depends(get_current_user),
@@ -89,7 +89,7 @@ async def get_task_logs(
     return {"study_id": study_id, "total_lines": len(lines), "logs": lines}
 
 @router.get("/{study_id}/diagnostics", response_model=TaskDiagnosticsResponse)
-async def get_task_diagnostics(
+def get_task_diagnostics(
     study_id: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -106,7 +106,7 @@ async def get_task_diagnostics(
     return repo.get_task_diagnostics(study_id=study_id)
 
 @router.get("/{study_id}/k8s-events")
-async def get_task_k8s_events(
+def get_task_k8s_events(
     study_id: str,
     current_user: str = Depends(get_current_user),
 ):
@@ -123,7 +123,7 @@ async def get_task_k8s_events(
     return repo.get_task_k8s_events(study_id=study_id)
 
 @router.post("/{study_id}/kill-pod")
-async def kill_task_pod(
+def kill_task_pod(
     study_id: str,
     current_user: str = Depends(get_current_user),
 ):
