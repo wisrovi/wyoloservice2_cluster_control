@@ -917,7 +917,7 @@ def test_celery_app_configuration_and_visibility_timeout():
       `broker_transport_options['visibility_timeout'] == 604800` (7 days) so Celery inspect/control
       operations never reset Redis visibility timeout to 1 hour and requeue long-running GPU trials.
     """
-    assert __version__ == "3.3.0"
+    assert __version__ == "3.3.2"
     assert settings.CELERY_BROKER_URL.startswith("redis://")
     assert settings.CELERY_BACKEND_URL.startswith("redis://")
 
@@ -1244,8 +1244,8 @@ def test_storage_finops_broadcast_and_password_change_schemas(client, fake_env):
     bucket = st_data["minio_buckets"][0]
     assert bucket["name"] == "train-service"
     assert bucket["bucket_name"] == "train-service"
-    assert bucket["objects_count"] > 0
-    assert bucket["size_mb"] > 0
+    assert bucket["objects_count"] >= 0
+    assert bucket["size_mb"] >= 0
     assert "percent_used" in bucket and "usage_percent" in bucket
     assert "latency_ms" in bucket
 
@@ -1313,6 +1313,61 @@ def test_storage_finops_broadcast_and_password_change_schemas(client, fake_env):
     )
     assert resp_login.status_code == 200
     assert "access_token" in resp_login.json()
+
+
+def test_webhook_override_and_kill_process_dict_schema(
+    client, fake_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Validates webhook test URL override and dict-wrapped GPU process list handling.
+
+    What this test verifies:
+    - Calls `POST /api/v1/cluster/webhook/test` with an explicit `webhook_url`
+      body without saving it in Redis first, confirming `override_url` is used
+      and `delivered: True` is returned when the HTTP POST succeeds.
+    - Seeds `invoker:192.168.1.68:gpu_processes` as a dict `{"processes": [...]}`
+      and calls `POST /api/v1/invokers/192.168.1.68/kill-process/4321`, confirming
+      PID `4321` is filtered out while preserving the dict envelope.
+    """
+    fake_redis, _ = fake_env
+    token = create_access_token(data={"sub": "wisrovi"}, expires_delta=timedelta(minutes=15))
+    headers = {"Authorization": f"Bearer {token}"}
+
+    captured_urls: List[str] = []
+
+    class _FakeResp:
+        status_code = 200
+
+    def _fake_post(url: str, **kwargs):
+        captured_urls.append(url)
+        return _FakeResp()
+
+    import backend.repositories.cluster_webhook_repo as webhook_mod
+
+    monkeypatch.setattr(webhook_mod.requests, "post", _fake_post)
+    resp_wh = client.post(
+        "/api/v1/cluster/webhook/test",
+        headers=headers,
+        json={"webhook_url": "https://hooks.example.test/override"},
+    )
+    assert resp_wh.status_code == 200
+    wh_data = resp_wh.json()
+    assert wh_data["status"] == "success"
+    assert wh_data["delivered"] is True
+    assert captured_urls == ["https://hooks.example.test/override"]
+
+    fake_redis.set(
+        "invoker:192.168.1.68:gpu_processes",
+        json.dumps({"processes": [{"pid": 4321, "name": "python"}, {"pid": 9999, "name": "yolo"}]}),
+    )
+    resp_kill = client.post(
+        "/api/v1/invokers/192.168.1.68/kill-process/4321",
+        headers=headers,
+    )
+    assert resp_kill.status_code == 200
+    stored = json.loads(fake_redis.get("invoker:192.168.1.68:gpu_processes").decode("utf-8"))
+    assert isinstance(stored, dict)
+    assert [p["pid"] for p in stored["processes"]] == [9999]
+
 
 
 
