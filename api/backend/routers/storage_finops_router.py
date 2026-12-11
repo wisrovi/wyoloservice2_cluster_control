@@ -19,7 +19,7 @@ router = APIRouter()
 
 @router.get("/storage")
 @router.get("/storage/inspect")
-async def get_storage_admin(current_user: str = Depends(get_current_user)):
+def get_storage_admin(current_user: str = Depends(get_current_user)):
     """Inspects Samba CIFS and MinIO S3 storage health and capacity.
 
     Args:
@@ -32,7 +32,7 @@ async def get_storage_admin(current_user: str = Depends(get_current_user)):
     return repo.get_cluster_storage()
 
 @router.get("/finops")
-async def get_finops_report(current_user: str = Depends(get_current_user)):
+def get_finops_report(current_user: str = Depends(get_current_user)):
     """Calculates cumulative electrical energy cost across all cluster GPUs.
 
     Args:
@@ -46,7 +46,7 @@ async def get_finops_report(current_user: str = Depends(get_current_user)):
 
 @router.put("/finops/rate")
 @router.post("/finops/rate")
-async def update_electricity_rate(
+def update_electricity_rate(
     payload: ElectricityRateUpdate,
     current_user: str = Depends(get_current_user),
 ):
@@ -63,7 +63,7 @@ async def update_electricity_rate(
     return repo.set_electricity_rate(rate_eur_per_kwh=payload.rate_eur_per_kwh, user=current_user)
 
 @router.get("/green-ai")
-async def get_green_ai_metrics(current_user: str = Depends(get_current_user)):
+def get_green_ai_metrics(current_user: str = Depends(get_current_user)):
     """Computes carbon emission footprints and environmental offset metrics.
 
     Args:
@@ -76,7 +76,7 @@ async def get_green_ai_metrics(current_user: str = Depends(get_current_user)):
     return repo.get_green_ai_metrics()
 
 @router.get("/watchdog")
-async def get_watchdog_status(current_user: str = Depends(get_current_user)):
+def get_watchdog_status(current_user: str = Depends(get_current_user)):
     """Runs automated watchdog diagnostic and detects silent cluster stalls.
 
     Args:
@@ -89,7 +89,7 @@ async def get_watchdog_status(current_user: str = Depends(get_current_user)):
     return repo.run_watchdog_check()
 
 @router.post("/watchdog/check-and-alert")
-async def check_and_alert_watchdog(current_user: str = Depends(get_current_user)):
+def check_and_alert_watchdog(current_user: str = Depends(get_current_user)):
     """Runs proactive health check and fires webhook notifications if critical alerts detected.
 
     Args:
@@ -103,7 +103,7 @@ async def check_and_alert_watchdog(current_user: str = Depends(get_current_user)
 
 @router.get("/audit-logs")
 @router.get("/audit/logs")
-async def get_audit_logs(
+def get_audit_logs(
     limit: int = Query(50, ge=1, le=200),
     current_user: str = Depends(get_current_user),
 ):
@@ -121,7 +121,7 @@ async def get_audit_logs(
     return {"logs": logs, "total_events": len(logs)}
 
 @router.get("/capabilities")
-async def get_cluster_capabilities(current_user: str = Depends(get_current_user)):
+def get_cluster_capabilities(current_user: str = Depends(get_current_user)):
     """Exposes supported research capabilities and feature flag toggles.
 
     Args:
@@ -135,7 +135,7 @@ async def get_cluster_capabilities(current_user: str = Depends(get_current_user)
 
 @router.post("/k8s/purge-pods")
 @router.post("/k8s/purge-stale-pods")
-async def purge_stale_k8s_pods(current_user: str = Depends(get_current_user)):
+def purge_stale_k8s_pods(current_user: str = Depends(get_current_user)):
     """Evicts completed, failed, or evicted pods from the k8s cluster.
 
     Args:
@@ -148,7 +148,7 @@ async def purge_stale_k8s_pods(current_user: str = Depends(get_current_user)):
     return repo.purge_stale_k8s_pods(user=current_user)
 
 @router.post("/smoke-test")
-async def run_cluster_smoke_test(current_user: str = Depends(get_current_user)):
+def run_cluster_smoke_test(current_user: str = Depends(get_current_user)):
     """Executes an end-to-end smoke test across Redis and online workers.
 
     Args:
