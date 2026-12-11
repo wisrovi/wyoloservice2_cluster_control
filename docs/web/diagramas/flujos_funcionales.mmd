@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant U as Operador
+    participant UI as VSCodeWorkbench (app.js)
+    participant API as ClusterApiClient (api.js)
+    participant BE as FastAPI (:8001)
+    participant RD as Redis / Celery
+
+    U->>UI: Ingresa credenciales en #auth-overlay
+    UI->>API: login(username, password)
+    API->>BE: POST /api/v1/auth/login
+    BE->>RD: Valida hash en cluster:auth:users
+    BE-->>API: 200 OK {access_token}
+    API-->>UI: Guarda JWT en localStorage
+    UI->>UI: switchView(activeViewId) + startBackgroundTelemetry()
+    UI->>BE: EventSource GET /api/v1/cluster/stream?token=...
+    loop Cada 10s (con guarda _telemetryInFlight)
+        UI->>API: getInvokers(), getActiveTasks(), getQueues(), getOverview(), getHealth()
+        API->>BE: GET /api/v1/... (Authorization: Bearer JWT)
+        BE->>RD: Consultas cacheadas/indexadas
+        BE-->>UI: 200 OK JSON -> Actualiza badges y statusbar
+    end
