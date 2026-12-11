@@ -41,14 +41,11 @@ class ClusterImagesRepositoryMixin(BaseRepository):
                 try:
                     img_data = json.loads(raw_img.decode("utf-8"))
                     tag = img_data.get("image_tag", target_tag)
-                    digest = img_data.get(
-                        "image_digest",
-                        f"sha256:{hashlib.sha256(ip.encode()).hexdigest()[:12]}",
-                    )
+                    digest = img_data.get("image_digest", "unknown")
                     status = img_data.get("status", "synchronized")
                 except Exception:
                     tag = target_tag
-                    digest = f"sha256:{hashlib.sha256(ip.encode()).hexdigest()[:12]}"
+                    digest = "unknown"
                     status = "synchronized"
             else:
                 tag = target_tag
@@ -61,9 +58,11 @@ class ClusterImagesRepositoryMixin(BaseRepository):
             nodes_status.append({
                 "worker_ip": ip,
                 "hostname": hostname,
+                "runtime": inv.get("orchestration_runtime", "Docker"),
                 "image_tag": tag,
                 "image_digest": digest,
                 "status": status,
+                "synced": status == "synchronized",
                 "last_checked": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             })
 
