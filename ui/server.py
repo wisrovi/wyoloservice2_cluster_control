@@ -59,6 +59,18 @@ class WorkbenchHttpHandler(SimpleHTTPRequestHandler):
             return
         self.send_error(HTTPStatus.NOT_FOUND, f"Endpoint not found: {self.path}")
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        """Handle HEAD requests for health checks and static assets."""
+        clean_path = self.path.split("?", 1)[0]
+        if clean_path in ("/health", "/_stcore/health", "/api/health"):
+            payload = json.dumps({"status": "healthy", "service": "cluster_admin_ui", "version": UI_VERSION}).encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            return
+        super().do_HEAD()
+
     def do_GET(self) -> None:  # noqa: N802
         """Handle GET requests with health checks, config injection, /api/ proxy, and SPA routing."""
         clean_path = self.path.split("?", 1)[0]
