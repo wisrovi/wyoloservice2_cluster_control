@@ -304,8 +304,16 @@ window.ViewNodes = {
 
   async load() {
     try {
-      const invokers = await window.apiClient.getInvokers();
+      const [invokers, imgRes] = await Promise.all([
+        window.apiClient.getInvokers(),
+        window.apiClient.getImagesStatus().catch(() => null),
+      ]);
       this.invokersData = Array.isArray(invokers) ? invokers : (invokers.invokers || []);
+      const imgNodes = (imgRes && Array.isArray(imgRes.nodes)) ? imgRes.nodes : [];
+      this.imageStatusByIp = {};
+      imgNodes.forEach(n => {
+        if (n && n.worker_ip) this.imageStatusByIp[n.worker_ip] = n;
+      });
       this.updateCounts();
       this.renderTable();
     } catch (e) {
@@ -475,6 +483,30 @@ window.ViewNodes = {
         ? ""
         : `<button class="btn btn-danger btn-sm" onclick="window.ViewNodes.toggleDrain('${ip}', true)">⚠️ Drain</button>`;
 
+      const imgInfo = (this.imageStatusByIp || {})[ip];
+      let prepullBadge = "";
+      if (imgInfo) {
+        const digest = imgInfo.image_digest && imgInfo.image_digest !== "unknown" && imgInfo.image_digest !== "pending"
+          ? String(imgInfo.image_digest).replace(/^sha256:/, "").slice(0, 10)
+          : "";
+        const st = String(imgInfo.status || "").toLowerCase();
+        if (st === "synced" || st === "ready" || digest) {
+          prepullBadge = `<div style="margin-top:4px;"><span class="badge badge-green" style="font-size:10px;" title="Digest: ${escapeHtml(imgInfo.image_digest || 'ready')}">📦 Prepull OK${digest ? ` (${escapeHtml(digest)})` : ""}</span></div>`;
+        } else if (st === "pulling" || st === "pending") {
+          prepullBadge = `<div style="margin-top:4px;"><span class="badge badge-amber" style="font-size:10px;">⏳ Prepull...</span></div>`;
+        } else {
+          prepullBadge = `<div style="margin-top:4px;"><span class="badge" style="font-size:10px;opacity:0.8;">📦 ${escapeHtml(imgInfo.status || "Sin digest")}</span></div>`;
+        }
+      }
+
+      const k8sCond = node.k8s_conditions || {};
+      const diskPct = Number(physical.disk_used_pct ?? physical.disk_usage_percentage ?? 0);
+      let diskBadge = "";
+      if (k8sCond.disk_pressure === true || diskPct >= 80) {
+        const pctLabel = diskPct > 0 ? `${Math.round(diskPct)}%` : "K8s";
+        diskBadge = `<div style="margin-top:4px;"><span class="badge badge-amber" style="font-size:10px;background:rgba(245,158,11,0.18);color:#F59E0B;border:1px solid rgba(245,158,11,0.45);" title="Alerta preventiva DiskPressure (&gt;=80%): riesgo de eviction de pods">⚠️ DiskPressure (${escapeHtml(pctLabel)})</span></div>`;
+      }
+
       return `
         <tr>
           <td>
@@ -483,6 +515,8 @@ window.ViewNodes = {
           </td>
           <td>
             <div>${statusBadge}</div>
+            ${prepullBadge}
+            ${diskBadge}
             <div style="font-size: 10px; color: var(--vscode-fg-muted); margin-top: 3px;">${escapeHtml(node.orchestration_runtime || 'K8s')}</div>
           </td>
           <td>
