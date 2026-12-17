@@ -607,11 +607,11 @@ window.ViewDispatch = {
     // Load active scheduler policy
     try {
       const policyRes = await window.apiClient.getSchedulerPolicy();
-      const mode = policyRes?.current_mode || policyRes?.mode || "normal";
+      const mode = String(policyRes?.current_mode || policyRes?.mode || "normal");
       const modeEl = document.getElementById("policy-current-mode");
       if (modeEl) {
         modeEl.textContent = `${mode.toUpperCase()} ACTIVE`;
-        modeEl.className = mode === "night" ? "badge badge-green" : "badge badge-blue";
+        modeEl.className = String(mode).includes("night") ? "badge badge-green" : "badge badge-blue";
       }
     } catch (_) {}
 
@@ -748,7 +748,7 @@ window.ViewDispatch = {
     window.workbench.logTerminal("INFO", `Dispatching ${task.toUpperCase()} training workload: ${studyName} (${model}) [${priority}]...`);
     try {
       const res = await window.apiClient.quickLaunch(payload);
-      const targetQ = res.data?.target_queue || "wyolo_gpu_queue";
+      const targetQ = res.target_queue || res.data?.target_queue || "gpus_medium";
       window.workbench.logTerminal("SUCCESS", `Workload dispatched successfully to queue ${targetQ}`);
       alert(`Workload '${studyName}' [${priority}] (${task.toUpperCase()}) dispatched successfully to queue '${targetQ}'!`);
       await this.loadActiveWorkloads();
@@ -839,14 +839,33 @@ window.ViewDispatch = {
   async applyPolicy(mode) {
     window.workbench.logTerminal("INFO", `Setting scheduler policy override: ${mode}...`);
     try {
-      await window.apiClient.setSchedulerPolicy({
-        enabled: true,
-        office_start_hour: mode === "day" ? 0 : 20,
-        office_end_hour: mode === "day" ? 24 : 8,
-        office_max_gpu_percent: mode === "day" ? 25.0 : 95.0,
-      });
-      window.workbench.logTerminal("SUCCESS", `Scheduler policy updated to: ${mode}`);
-      document.getElementById("policy-current-mode").textContent = `${mode.toUpperCase()} ACTIVE`;
+      const isNight = String(mode).includes("night");
+      const policyPayload = isNight
+        ? {
+            enabled: true,
+            office_start_hour: 0,
+            office_end_hour: 0,
+            office_max_gpu_percent: 95.0,
+            night_max_gpu_percent: 95.0,
+            weekend_full_throttle: true,
+          }
+        : {
+            enabled: true,
+            office_start_hour: 0,
+            office_end_hour: 23,
+            office_max_gpu_percent: 25.0,
+            night_max_gpu_percent: 25.0,
+            weekend_full_throttle: false,
+          };
+      const saved = await window.apiClient.setSchedulerPolicy(policyPayload);
+      await window.apiClient.applySchedulerPolicy();
+      const resolvedMode = String(saved?.current_mode || mode);
+      window.workbench.logTerminal("SUCCESS", `Scheduler policy updated and applied: ${resolvedMode}`);
+      const modeEl = document.getElementById("policy-current-mode");
+      if (modeEl) {
+        modeEl.textContent = `${resolvedMode.toUpperCase()} ACTIVE`;
+        modeEl.className = String(resolvedMode).includes("night") ? "badge badge-green" : "badge badge-blue";
+      }
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Failed to set policy: ${e.message}`);
       alert(`Failed to set policy: ${e.message}`);

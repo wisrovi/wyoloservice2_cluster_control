@@ -344,16 +344,48 @@ window.ViewSettings = {
   },
 
   async purgeStaleStudies() {
-    if (!confirm("Are you sure you want to PURGE all stale and failed study temporary keys from Redis?")) return;
-    window.workbench.logTerminal("WARN", "Purging stale failed studies from Redis...");
+    window.workbench.confirmSafetyAction({
+      title: "🧹 Purgar Estudios Obsoletos en Redis",
+      description: "Se eliminarán permanentemente los registros temporales huérfanos y estudios fallidos obsoletos en Redis.",
+      confirmWord: "PURGE",
+      actionLabel: "Purgar Redis",
+      onConfirm: async () => {
+        window.workbench.logTerminal("WARN", "Purging stale failed studies from Redis...");
+        try {
+          const res = await window.apiClient.purgeHousekeeping();
+          window.workbench.logTerminal("SUCCESS", `Purge completed: ${res.message || 'Done'}`);
+          window.workbench.showToast("Housekeeping completado", res.message || "Registros obsoletos purgables eliminados.", "success");
+          await this.load();
+        } catch (e) {
+          window.workbench.logTerminal("ERROR", `Purge error: ${e.message}`);
+          window.workbench.showToast("Error en Purge", e.message, "error");
+        }
+      },
+    });
+  },
+
+  async purgeStalePods() {
+    if (!confirm("Purge completed/failed/stale Kubernetes training pods?")) return;
+    window.workbench.logTerminal("INFO", "Purging stale K8s pods...");
     try {
-      const res = await window.apiClient.purgeHousekeeping();
-      window.workbench.logTerminal("SUCCESS", `Purge completed: ${res.message || 'Done'}`);
-      alert(`Housekeeping completed: ${res.message || 'Stale records purged'}`);
-      await this.load();
+      const res = await window.apiClient.purgeStaleK8sPods();
+      window.workbench.logTerminal("SUCCESS", `K8s pod purge: ${JSON.stringify(res)}`);
+      alert(res.message || `Purged ${res.purged_count ?? 0} stale pods.`);
     } catch (e) {
-      window.workbench.logTerminal("ERROR", `Purge error: ${e.message}`);
+      window.workbench.logTerminal("ERROR", `K8s pod purge failed: ${e.message}`);
       alert(`Purge failed: ${e.message}`);
+    }
+  },
+
+  async runSmokeTest() {
+    window.workbench.logTerminal("INFO", "Running cluster-wide smoke test...");
+    try {
+      const res = await window.apiClient.runSmokeTest();
+      window.workbench.logTerminal("SUCCESS", `Smoke test result: ${JSON.stringify(res)}`);
+      alert(`Cluster Smoke Test (${res.overall_status || res.status || 'done'}):\n${JSON.stringify(res.checks || res, null, 2)}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Smoke test failed: ${e.message}`);
+      alert(`Smoke test failed: ${e.message}`);
     }
   },
 
@@ -376,7 +408,10 @@ window.ViewSettings = {
     const url = document.getElementById("setting-webhook-url").value.trim();
     window.workbench.logTerminal("INFO", "Sending test alert notification...");
     try {
-      await window.apiClient.testWebhook(url || null);
+      const res = await window.apiClient.testWebhook(url || null);
+      if (res && res.status !== "success") {
+        throw new Error(res.message || "Webhook delivery failed or disabled");
+      }
       window.workbench.logTerminal("SUCCESS", "Test alert delivered successfully.");
       alert("Test alert sent to webhook!");
     } catch (e) {
@@ -391,6 +426,9 @@ window.ViewSettings = {
     window.workbench.logTerminal("INFO", `Sending test rich embed alert: ${eventType}...`);
     try {
       const res = await window.apiClient.testRichWebhook(eventType, url || null);
+      if (res && (res.delivered === false || res.status === "failed")) {
+        throw new Error(res.message || "Rich webhook delivery failed (check URL or enable webhook)");
+      }
       window.workbench.logTerminal("SUCCESS", `Rich embed delivered: ${res.message || 'Done'}`);
       alert(`Rich embed alert sent for '${eventType}'!`);
     } catch (e) {

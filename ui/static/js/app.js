@@ -1,5 +1,5 @@
 /**
- * NeuralForge Cluster Admin v3.1.8 — VSCode Workbench Core Application
+ * NeuralForge Cluster Admin v3.2.8 — VSCode Workbench Core Application
  * Full-width, zero-latency desktop workbench replica
  */
 
@@ -35,7 +35,11 @@ class VSCodeWorkbench {
     this.activeViewId = "overview";
     this.activeMenu = null;
     this.panelCollapsed = true;
+    this.activeBottomTab = "output";
+    this.logEntries = [];
     this.pollInterval = null;
+    this.sseSource = null;
+    this.wallboardMode = false;
     this.cachedInvokers = [];
     this.cachedActiveTasks = [];
     this.cachedQueuedTasks = [];
@@ -44,41 +48,127 @@ class VSCodeWorkbench {
   }
 
   init() {
+    this.applySavedTheme();
     this.bindEvents();
     this.renderTabs();
     this.renderViewContainer();
+
+    const hashView = (window.location.hash || "").replace(/^#/, "");
+    if (hashView && this.views[hashView]) {
+      this.activeViewId = hashView;
+    }
 
     // Check Auth
     if (!window.apiClient.isAuthenticated()) {
       this.showAuthOverlay();
     } else {
       this.hideAuthOverlay();
+      this.syncOperatorIdentity();
       this.switchView(this.activeViewId);
       this.startBackgroundTelemetry();
     }
 
-    this.logTerminal("SUCCESS", "NeuralForge Cluster Admin v3.1.8 Workbench initialized.");
+    this.logTerminal("SUCCESS", "NeuralForge Cluster Admin v3.3.2 Mission Control initialized.");
     this.logTerminal("INFO", `Connected to API: ${window.apiClient.baseUrl}`);
+  }
+
+  applySavedTheme() {
+    const saved = localStorage.getItem("nf_theme") || "dark";
+    document.documentElement.setAttribute("data-theme", saved);
+    const btn = document.getElementById("theme-toggle-btn");
+    if (btn) btn.textContent = saved === "light" ? "☀️" : "🌙";
+  }
+
+  toggleTheme() {
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    const next = current === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("nf_theme", next);
+    const btn = document.getElementById("theme-toggle-btn");
+    if (btn) btn.textContent = next === "light" ? "☀️" : "🌙";
+    this.showToast("Tema actualizado", `Modo ${next === "light" ? "Claro" : "Oscuro"} activado.`, "info");
+  }
+
+  toggleWallboard(force = null) {
+    const wb = document.getElementById("workbench");
+    if (!wb) return;
+    this.wallboardMode = force !== null ? force : !this.wallboardMode;
+    wb.classList.toggle("wallboard-mode", this.wallboardMode);
+    if (this.wallboardMode) {
+      this.showToast("Modo Wallboard NOC", "Pulsa Esc o Ctrl+Shift+W para salir.", "info");
+    }
+  }
+
+  toggleMobileSidebar(force = null) {
+    const sb = document.getElementById("app-sidebar");
+    if (!sb) return;
+    const open = force !== null ? force : !sb.classList.contains("mobile-open");
+    sb.classList.toggle("mobile-open", open);
+  }
+
+  toggleShortcutsModal(force = null) {
+    const modal = document.getElementById("shortcuts-modal");
+    if (!modal) return;
+    const show = force !== null ? force : !modal.classList.contains("show");
+    modal.classList.toggle("show", show);
+  }
+
+  syncOperatorIdentity() {
+    const user = window.apiClient.getUser();
+    const username = (user && user.username) || "operator";
+    const nameEl = document.getElementById("header-username");
+    const avatarEl = document.getElementById("header-avatar");
+    if (nameEl) nameEl.textContent = username;
+    if (avatarEl) avatarEl.textContent = username.charAt(0).toUpperCase();
   }
 
   // --- Keyboard Shortcuts & Global Events ---
   bindEvents() {
+    window.addEventListener("hashchange", () => {
+      const hashView = (window.location.hash || "").replace(/^#/, "");
+      if (hashView && this.views[hashView] && hashView !== this.activeViewId) {
+        this.switchView(hashView);
+      }
+    });
+
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
-      // Ctrl+P or Cmd+P: Command Palette
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+      const inInput = tag === "input" || tag === "textarea" || tag === "select";
+
+      // Ctrl+P or Ctrl+K (or Cmd+...): Command Palette
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "p" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
         this.toggleCommandPalette();
+      }
+      // Ctrl+Shift+W: Toggle Wallboard NOC mode
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        this.toggleWallboard();
       }
       // Ctrl+J: Toggle Bottom Panel
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();
         this.toggleBottomPanel();
       }
-      // Esc: Close any menu or modal
+      // '?' outside inputs: Shortcuts cheat-sheet
+      if (!inInput && e.key === "?") {
+        e.preventDefault();
+        this.toggleShortcutsModal();
+      }
+      // 'r' outside inputs: Refresh current view
+      if (!inInput && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        this.refreshCurrentView();
+      }
+      // Esc: Close any menu, modal, or wallboard mode
       if (e.key === "Escape") {
         this.closeAllMenus();
         this.closeCommandPalette();
+        this.closeSafetyModal();
+        this.toggleShortcutsModal(false);
+        this.toggleMobileSidebar(false);
+        if (this.wallboardMode) this.toggleWallboard(false);
         const limitsModal = document.getElementById("limits-modal");
         if (limitsModal) limitsModal.style.display = "none";
       }
@@ -138,7 +228,9 @@ class VSCodeWorkbench {
       this.logTerminal("INFO", `Authenticating operator: ${username}...`);
       await window.apiClient.login(username, password);
       this.hideAuthOverlay();
+      this.syncOperatorIdentity();
       this.logTerminal("SUCCESS", `Authentication successful. Session granted.`);
+      this.showToast("Sesión iniciada", `Bienvenido, ${username}.`, "success");
       this.switchView(this.activeViewId);
       this.startBackgroundTelemetry();
     } catch (e) {
@@ -149,6 +241,14 @@ class VSCodeWorkbench {
   }
 
   logout() {
+    if (this.sseSource) {
+      this.sseSource.close();
+      this.sseSource = null;
+    }
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
     window.apiClient.clearToken();
     this.logTerminal("WARN", "Operator logged out. Session cleared.");
     this.showAuthOverlay("Logged out successfully.");
@@ -191,7 +291,7 @@ class VSCodeWorkbench {
     const totalJobs = activeCount + queuedCount;
 
     const totalNodes = this.cachedInvokers?.length || 0;
-    const onlineNodes = this.cachedInvokers?.filter(n => n.state === 'active').length || 0;
+    const onlineNodes = this.cachedInvokers?.filter(n => n.status === 'online' && n.pause_state === 'active').length || 0;
 
     const sections = [
       {
@@ -289,6 +389,10 @@ class VSCodeWorkbench {
       this.openTabs.push(viewId);
     }
     this.activeViewId = viewId;
+    if (window.location.hash !== `#${viewId}`) {
+      history.replaceState(null, "", `#${viewId}`);
+    }
+    this.toggleMobileSidebar(false);
     this.renderTabs();
 
     // Toggle active view pane
@@ -334,24 +438,51 @@ class VSCodeWorkbench {
     }
   }
 
+  switchBottomTab(tabId) {
+    this.activeBottomTab = tabId;
+    document.querySelectorAll(".panel-tab[data-panel-tab]").forEach(el => {
+      el.classList.toggle("active", el.getAttribute("data-panel-tab") === tabId);
+    });
+    this.renderTerminalEntries();
+  }
+
+  renderTerminalEntries() {
+    const body = document.getElementById("terminal-body");
+    if (!body) return;
+    const filtered = (this.logEntries || []).filter(entry => {
+      if (this.activeBottomTab === "problems") return entry.tag === "ERROR" || entry.tag === "WARN";
+      if (this.activeBottomTab === "console") return entry.tag === "ERROR" || entry.tag === "WARN" || entry.tag === "INFO";
+      if (this.activeBottomTab === "terminal") return entry.tag === "SUCCESS" || entry.tag === "INFO";
+      return true;
+    });
+    body.innerHTML = filtered.map(entry => `
+      <div class="log-entry">
+        <span class="log-time">[${entry.time}]</span>
+        <span class="log-tag ${entry.tag}">[${entry.tag}]</span>
+        <span class="log-msg">${escapeHtml(entry.message)}</span>
+      </div>
+    `).join("");
+    body.scrollTop = body.scrollHeight;
+  }
+
   clearTerminal() {
-    document.getElementById("terminal-body").innerHTML = "";
+    this.logEntries = [];
+    const cntEl = document.getElementById("panel-problems-count");
+    if (cntEl) cntEl.textContent = "0";
     this.logTerminal("INFO", "Terminal buffer cleared.");
   }
 
   logTerminal(tag, message) {
-    const body = document.getElementById("terminal-body");
-    if (!body) return;
     const time = new Date().toTimeString().split(" ")[0];
-    const row = document.createElement("div");
-    row.className = "log-entry";
-    row.innerHTML = `
-      <span class="log-time">[${time}]</span>
-      <span class="log-tag ${tag}">[${tag}]</span>
-      <span class="log-msg">${escapeHtml(message)}</span>
-    `;
-    body.appendChild(row);
-    body.scrollTop = body.scrollHeight;
+    this.logEntries = this.logEntries || [];
+    this.logEntries.push({ time, tag, message });
+    if (this.logEntries.length > 300) {
+      this.logEntries = this.logEntries.slice(-300);
+    }
+    const problemsCount = this.logEntries.filter(e => e.tag === "ERROR" || e.tag === "WARN").length;
+    const cntEl = document.getElementById("panel-problems-count");
+    if (cntEl) cntEl.textContent = String(problemsCount);
+    this.renderTerminalEntries();
   }
 
   // --- Command Palette (Ctrl+P / F1) ---
@@ -481,7 +612,7 @@ class VSCodeWorkbench {
         const vramCap = n.limits?.max_gpu_percent || n.max_gpu_percent || 30;
         const ram = n.limits?.max_ram || n.max_ram || '6g';
         const cores = n.limits?.max_cpu_cores || n.max_cpu_cores || 2;
-        const isPaused = (n.pause_state === 'paused');
+        const isPaused = Boolean(n.pause_state && n.pause_state !== 'active');
         return {
           category: "🖥️ NODOS & GPUS",
           title: `Nodo: ${host} (${ip}) — ${gpu}`,
@@ -528,12 +659,12 @@ class VSCodeWorkbench {
     if (Array.isArray(this.cachedQueuedTasks) && this.cachedQueuedTasks.length) {
       const queuedItems = this.cachedQueuedTasks.filter(t => {
         if (!q) return false;
-        const text = `${t.study_name || ''} ${t.model || ''} ${t.author || ''} ${t.queue || ''}`.toLowerCase();
+        const text = `${t.study_name || ''} ${t.task_id || t.id || ''} ${t.model || ''} ${t.author || ''} ${t.queue_name || t.queue || ''}`.toLowerCase();
         return text.includes(q);
       }).map(t => ({
         category: "⏳ COLA DE ESPERA",
-        title: `En Cola: ${t.study_name || t.id} (${t.model || 'YOLO'})`,
-        subtitle: `Cola: ${t.queue || 'wyolo_gpu_queue'} • Autor: ${t.author || 'N/A'}`,
+        title: `En Cola: ${t.study_name || t.task_id || t.id} (${t.model || 'YOLO'})`,
+        subtitle: `Cola: ${t.queue_name || t.queue || 'wyolo_gpu_queue'} • Autor: ${t.author || 'N/A'}`,
         action: () => {
           this.switchView("tasks");
         },
@@ -616,27 +747,136 @@ class VSCodeWorkbench {
     }
   }
 
+  showToast(title, message, type = "info") {
+    const container = document.getElementById("toast-container");
+    if (!container) return;
+    const item = document.createElement("div");
+    item.className = `toast-item ${type}`;
+    item.innerHTML = `<div class="toast-title">${escapeHtml(title)}</div><div>${escapeHtml(message)}</div>`;
+    container.appendChild(item);
+    setTimeout(() => {
+      item.style.opacity = "0";
+      item.style.transition = "opacity 0.25s ease";
+      setTimeout(() => item.remove(), 260);
+    }, 4200);
+  }
+
+  confirmSafetyAction({ title, description, confirmWord = "CONFIRM", actionLabel = "Ejecutar Acción", onConfirm }) {
+    const modal = document.getElementById("safety-guard-modal");
+    const titleEl = document.getElementById("safety-modal-title");
+    const descEl = document.getElementById("safety-modal-desc");
+    const labelEl = document.getElementById("safety-confirm-label");
+    const inputEl = document.getElementById("safety-confirm-input");
+    const btnEl = document.getElementById("safety-confirm-btn");
+    if (!modal || !inputEl || !btnEl) return;
+
+    titleEl.textContent = title || "⚠️ Confirmación de Seguridad";
+    descEl.textContent = description || "";
+    labelEl.innerHTML = `Escribe <code>${escapeHtml(confirmWord)}</code> para confirmar:`;
+    inputEl.value = "";
+    inputEl.placeholder = confirmWord;
+    btnEl.textContent = actionLabel;
+    btnEl.disabled = true;
+
+    inputEl.oninput = () => {
+      btnEl.disabled = inputEl.value.trim() !== confirmWord;
+    };
+    btnEl.onclick = async () => {
+      if (inputEl.value.trim() !== confirmWord) return;
+      this.closeSafetyModal();
+      if (typeof onConfirm === "function") await onConfirm();
+    };
+    modal.classList.add("show");
+    setTimeout(() => inputEl.focus(), 50);
+  }
+
+  closeSafetyModal() {
+    const modal = document.getElementById("safety-guard-modal");
+    if (modal) modal.classList.remove("show");
+  }
+
   async broadcastDockerPullPrompt() {
-    const tag = prompt("Broadcast Docker Pull across all invokers.\nEnter image tag or leave empty for default:", "wisrovi/train_service:worker_executor_v1.0.0");
-    if (tag === null) return;
-    this.logTerminal("WARN", `Triggering broadcast docker pull for: ${tag}...`);
-    try {
-      const res = await window.apiClient.broadcastDockerPull(tag || null);
-      this.logTerminal("SUCCESS", `Broadcast pull triggered across nodes: ${JSON.stringify(res)}`);
-      alert(`Broadcast pull dispatched successfully!`);
-    } catch (e) {
-      this.logTerminal("ERROR", `Broadcast pull failed: ${e.message}`);
-      alert(`Broadcast pull error: ${e.message}`);
+    const tag = "wisrovi/train_service:worker_executor_v1.0.0";
+    this.confirmSafetyAction({
+      title: "📥 Broadcast Docker Pull Global",
+      description: `Se enviará la orden force_docker_pull para la imagen ${tag} a todos los invokers activos del clúster.`,
+      confirmWord: "PULL",
+      actionLabel: "Desplegar Broadcast Pull",
+      onConfirm: async () => {
+        this.logTerminal("WARN", `Triggering broadcast docker pull for: ${tag}...`);
+        try {
+          const res = await window.apiClient.broadcastDockerPull(tag);
+          this.logTerminal("SUCCESS", `Broadcast pull triggered across nodes: ${JSON.stringify(res)}`);
+          this.showToast("Broadcast Pull enviado", `Orden propagada para ${tag}.`, "success");
+        } catch (e) {
+          this.logTerminal("ERROR", `Broadcast pull failed: ${e.message}`);
+          this.showToast("Error en Broadcast Pull", e.message, "error");
+        }
+      },
+    });
+  }
+
+  // --- Telemetry Polling & Live SSE Stream ---
+  updateSidebarAndDeps(overview = null, health = null) {
+    if (overview) {
+      const gpusEl = document.getElementById("sidebar-gpus-count");
+      const invEl = document.getElementById("sidebar-invokers-count");
+      if (gpusEl) gpusEl.textContent = `⚡ ${overview.total_gpus ?? "--"} GPUs`;
+      if (invEl) invEl.textContent = `${overview.total_nodes ?? overview.total_invokers ?? "--"} Invokers`;
+    }
+    if (health) {
+      const redisEl = document.getElementById("dep-redis");
+      const wdEl = document.getElementById("dep-watchdog");
+      const ok = health.redis_connected !== false;
+      if (redisEl) redisEl.innerHTML = `<span>🗄️</span><span>Redis: ${ok ? `OK (${health.redis_latency_ms ?? 0}ms)` : "DOWN"}</span>`;
+      if (wdEl) wdEl.innerHTML = `<span>🛡️</span><span>Watchdog: ${health.healthy_nodes ?? 0} OK / ${health.zombie_nodes ?? 0} Zombie</span>`;
     }
   }
 
-  // --- Telemetry Polling ---
+  startTelemetryStream() {
+    const sseEl = document.getElementById("dep-sse");
+    const streamUrl = window.apiClient.getStreamUrl ? window.apiClient.getStreamUrl() : null;
+    if (!streamUrl || typeof EventSource === "undefined") {
+      if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Polling</span>`;
+      return;
+    }
+    if (this.sseSource) {
+      this.sseSource.close();
+      this.sseSource = null;
+    }
+    try {
+      const es = new EventSource(streamUrl);
+      this.sseSource = es;
+      es.addEventListener("telemetry", (ev) => {
+        try {
+          const payload = JSON.parse(ev.data);
+          this.updateSidebarAndDeps(payload.overview, payload.health);
+          if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Live</span>`;
+          const healthEl = document.getElementById("status-health");
+          if (healthEl) healthEl.textContent = "Cluster Healthy";
+        } catch (_) {}
+      });
+      es.onerror = () => {
+        if (!window.apiClient.isAuthenticated()) {
+          es.close();
+          if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Auth Required</span>`;
+          return;
+        }
+        if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Reconectando</span>`;
+      };
+    } catch (_) {
+      if (sseEl) sseEl.innerHTML = `<span>📡</span><span>SSE: Polling</span>`;
+    }
+  }
+
   async fetchLiveTelemetryData() {
     try {
-      const [nodes, tasks, queued] = await Promise.allSettled([
+      const [nodes, tasks, queued, overview, health] = await Promise.allSettled([
         window.apiClient.getInvokers(),
         window.apiClient.getActiveTasks(),
         window.apiClient.getQueuedTasks(),
+        window.apiClient.getOverview(),
+        window.apiClient.getHealth(),
       ]);
 
       if (nodes.status === "fulfilled" && Array.isArray(nodes.value)) {
@@ -648,6 +888,10 @@ class VSCodeWorkbench {
       if (queued.status === "fulfilled" && Array.isArray(queued.value)) {
         this.cachedQueuedTasks = queued.value;
       }
+      this.updateSidebarAndDeps(
+        overview.status === "fulfilled" ? overview.value : null,
+        health.status === "fulfilled" ? health.value : null
+      );
 
       // Update sidebar nav badges dynamically without disrupting UI
       this.renderTabs();
@@ -655,13 +899,13 @@ class VSCodeWorkbench {
   }
 
   startBackgroundTelemetry() {
-    this.fetchLiveTelemetryData();
-    if (this.pollInterval) clearInterval(this.pollInterval);
-    this.pollInterval = setInterval(async () => {
+    this._telemetryInFlight = false;
+    const runTick = async () => {
+      if (this._telemetryInFlight || !window.apiClient.isAuthenticated()) return;
+      this._telemetryInFlight = true;
       try {
         const start = performance.now();
         await this.fetchLiveTelemetryData();
-        const health = await window.apiClient.getHealth();
         const latency = Math.round(performance.now() - start);
 
         const latencyEl = document.getElementById("status-latency");
@@ -672,8 +916,14 @@ class VSCodeWorkbench {
       } catch (_) {
         const healthEl = document.getElementById("status-health");
         if (healthEl) healthEl.textContent = `API Offline`;
+      } finally {
+        this._telemetryInFlight = false;
       }
-    }, 10000);
+    };
+    runTick();
+    this.startTelemetryStream();
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    this.pollInterval = setInterval(runTick, 10000);
   }
 }
 

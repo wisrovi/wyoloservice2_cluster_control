@@ -14,6 +14,22 @@ window.ViewNodes = {
   activeFilterStatus: "all",
   activeFilterGpu: "all",
   searchQuery: "",
+  viewMode: "table",
+
+  toggleViewMode() {
+    this.viewMode = this.viewMode === "table" ? "cards" : "table";
+    const cardsEl = document.getElementById("nodes-cards-container");
+    const tableEl = document.getElementById("nodes-table-container");
+    const btnEl = document.getElementById("nodes-view-mode-btn");
+    if (cardsEl && tableEl) {
+      cardsEl.style.display = this.viewMode === "cards" ? "grid" : "none";
+      tableEl.style.display = this.viewMode === "table" ? "block" : "none";
+    }
+    if (btnEl) {
+      btnEl.textContent = this.viewMode === "cards" ? "📋 Vista Tabla" : "🧩 Vista Tarjetas";
+    }
+    this.renderTable();
+  },
 
   render() {
     return `
@@ -57,13 +73,17 @@ window.ViewNodes = {
         </div>
       </div>
 
-      <!-- Main Invokers Table -->
+      <!-- Main Invokers Table / Bento Cards -->
       <div class="card-section">
         <div class="card-title">
           <span>Active Invoker Nodes & Dynamic Compute Allocations</span>
-          <span style="font-size: 11px; color: var(--vscode-fg-muted);">Live Redis Heartbeats & NVML Telemetry</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-sm btn-secondary" id="nodes-view-mode-btn" onclick="window.ViewNodes.toggleViewMode()">🧩 Vista Tarjetas</button>
+            <span style="font-size: 11px; color: var(--vscode-fg-muted);">Live Redis Heartbeats & NVML Telemetry</span>
+          </div>
         </div>
-        <div class="table-responsive">
+        <div id="nodes-cards-container" class="node-cards-grid" style="display: none; margin-bottom: 12px;"></div>
+        <div class="table-responsive" id="nodes-table-container">
           <table class="vscode-table" id="invokers-table">
             <thead>
               <tr>
@@ -284,8 +304,16 @@ window.ViewNodes = {
 
   async load() {
     try {
-      const invokers = await window.apiClient.getInvokers();
+      const [invokers, imgRes] = await Promise.all([
+        window.apiClient.getInvokers(),
+        window.apiClient.getImagesStatus().catch(() => null),
+      ]);
       this.invokersData = Array.isArray(invokers) ? invokers : (invokers.invokers || []);
+      const imgNodes = (imgRes && Array.isArray(imgRes.nodes)) ? imgRes.nodes : [];
+      this.imageStatusByIp = {};
+      imgNodes.forEach(n => {
+        if (n && n.worker_ip) this.imageStatusByIp[n.worker_ip] = n;
+      });
       this.updateCounts();
       this.renderTable();
     } catch (e) {
@@ -299,7 +327,7 @@ window.ViewNodes = {
 
   updateCounts() {
     const total = this.invokersData.length;
-    const active = this.invokersData.filter(i => i.pause_state === "active").length;
+    const active = this.invokersData.filter(i => i.status === "online" && i.pause_state === "active").length;
     const paused = this.invokersData.filter(i => i.pause_state && i.pause_state.includes("pause")).length;
     const draining = this.invokersData.filter(i => i.pause_state === "draining").length;
 
@@ -328,7 +356,7 @@ window.ViewNodes = {
 
     // 1. Status Filter
     if (this.activeFilterStatus === "active") {
-      filtered = filtered.filter(i => i.pause_state === "active");
+      filtered = filtered.filter(i => i.status === "online" && i.pause_state === "active");
     } else if (this.activeFilterStatus === "paused") {
       filtered = filtered.filter(i => i.pause_state && i.pause_state.includes("pause"));
     } else if (this.activeFilterStatus === "draining") {
@@ -343,6 +371,49 @@ window.ViewNodes = {
         const gpu = (i.physical?.gpu_model || "").toLowerCase();
         return ip.includes(this.searchQuery) || hostname.includes(this.searchQuery) || gpu.includes(this.searchQuery);
       });
+    }
+
+    const cardsEl = document.getElementById("nodes-cards-container");
+    if (cardsEl) {
+      if (!filtered.length) {
+        cardsEl.innerHTML = `<div style="color:var(--text-muted);font-size:12px;">No invoker nodes matched filter criteria.</div>`;
+      } else {
+        cardsEl.innerHTML = filtered.map(node => {
+          const ip = node.worker_ip || node.ip || "Unknown";
+          const hostname = node.hostname || ip;
+          const physical = node.physical || {};
+          const limits = node.limits || {};
+          const gpuModel = physical.gpu_model || "NVIDIA GPU";
+          const computePct = physical.gpu_compute_util_pct ?? 0;
+          const tempC = physical.gpu_temp_c ?? 0;
+          const maxGpuPct = limits.max_gpu_percent ?? 100;
+          const pauseState = node.pause_state || "active";
+          const badgeCls = node.status !== "online" ? "badge-red" : pauseState === "active" ? "badge-green" : pauseState === "draining" ? "badge-blue" : "badge-yellow";
+          return `
+            <div class="node-bento-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <div style="font-weight:700;color:var(--text-bright);font-size:13px;">${escapeHtml(hostname)}</div>
+                  <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${escapeHtml(ip)}</div>
+                </div>
+                <span class="badge ${badgeCls}">${escapeHtml(pauseState.toUpperCase())}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);">${escapeHtml(gpuModel)} · Max ${maxGpuPct}%</div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);">
+                <span>GPU Util: <strong>${computePct}%</strong></span>
+                <span>Temp: <strong style="color:${tempC >= 85 ? '#EF4444' : '#10B981'}">${tempC}°C</strong></span>
+                <span>RAM Cap: <strong>${escapeHtml(limits.max_ram || 'Unset')}</strong></span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.openPauseModal('${escapeHtml(ip)}', '${escapeHtml(hostname)}')">⏸️ Pause</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.resumeNode('${escapeHtml(ip)}')">▶️ Resume</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.toggleDrain('${escapeHtml(ip)}', true)">🛡️ Drain</button>
+                <button class="btn btn-sm btn-secondary" onclick="window.ViewNodes.diagnoseNode('${escapeHtml(ip)}')">🩺 Diag</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
     }
 
     if (!filtered.length) {
@@ -388,10 +459,12 @@ window.ViewNodes = {
       if (pauseState === "draining") {
         statusBadge = `<span class="badge badge-amber" style="background: rgba(239, 68, 68, 0.2); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.4);">🛡️ Draining</span>`;
         pauseActionsHtml = `<button class="btn btn-sm" style="background: #10B981; color: white;" onclick="window.ViewNodes.toggleDrain('${ip}', false)">✅ Undrain</button>`;
+      } else if (pauseState === "paused_disk_critical") {
+        statusBadge = `<span class="badge badge-red" title="Disk free space < 5%">💾 Disk Critical</span>`;
       } else if (pauseState === "paused_temporal" || (pauseState.includes("pause") && pauseState !== "paused_perpetual")) {
         const remainingStr = formatRemainingTime(pauseUntil);
-        const timePart = pauseUntil.includes("T") ? pauseUntil.split("T")[1].substring(0, 5) : pauseUntil;
-        statusBadge = `<span class="badge badge-amber" title="Pausa Temporal hasta: ${pauseUntil}">⏱️ Pausa (${timePart || remainingStr})</span>`;
+        const displayUntil = pauseUntil.includes("T") ? pauseUntil.split("T")[1].substring(0, 5) : remainingStr;
+        statusBadge = `<span class="badge badge-amber" title="Pausa Temporal hasta: ${pauseUntil}">⏱️ Pausa (${displayUntil})</span>`;
         pauseActionsHtml = `
           <button class="btn btn-sm" style="background: #10B981; color: white; font-weight: 600;" onclick="window.ViewNodes.resumeNode('${ip}')" title="Reanudar recepción de tareas en este nodo">▶️ Reanudar</button>
           <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.openPauseModal('${ip}', '${escapeHtml(hostname)}')" title="Ajustar tiempo de pausa o cambiar modo">✏️ Pausa</button>
@@ -410,6 +483,30 @@ window.ViewNodes = {
         ? ""
         : `<button class="btn btn-danger btn-sm" onclick="window.ViewNodes.toggleDrain('${ip}', true)">⚠️ Drain</button>`;
 
+      const imgInfo = (this.imageStatusByIp || {})[ip];
+      let prepullBadge = "";
+      if (imgInfo) {
+        const digest = imgInfo.image_digest && imgInfo.image_digest !== "unknown" && imgInfo.image_digest !== "pending"
+          ? String(imgInfo.image_digest).replace(/^sha256:/, "").slice(0, 10)
+          : "";
+        const st = String(imgInfo.status || "").toLowerCase();
+        if (st === "synced" || st === "ready" || digest) {
+          prepullBadge = `<div style="margin-top:4px;"><span class="badge badge-green" style="font-size:10px;" title="Digest: ${escapeHtml(imgInfo.image_digest || 'ready')}">📦 Prepull OK${digest ? ` (${escapeHtml(digest)})` : ""}</span></div>`;
+        } else if (st === "pulling" || st === "pending") {
+          prepullBadge = `<div style="margin-top:4px;"><span class="badge badge-amber" style="font-size:10px;">⏳ Prepull...</span></div>`;
+        } else {
+          prepullBadge = `<div style="margin-top:4px;"><span class="badge" style="font-size:10px;opacity:0.8;">📦 ${escapeHtml(imgInfo.status || "Sin digest")}</span></div>`;
+        }
+      }
+
+      const k8sCond = node.k8s_conditions || {};
+      const diskPct = Number(physical.disk_used_pct ?? physical.disk_usage_percentage ?? 0);
+      let diskBadge = "";
+      if (k8sCond.disk_pressure === true || diskPct >= 80) {
+        const pctLabel = diskPct > 0 ? `${Math.round(diskPct)}%` : "K8s";
+        diskBadge = `<div style="margin-top:4px;"><span class="badge badge-amber" style="font-size:10px;background:rgba(245,158,11,0.18);color:#F59E0B;border:1px solid rgba(245,158,11,0.45);" title="Alerta preventiva DiskPressure (&gt;=80%): riesgo de eviction de pods">⚠️ DiskPressure (${escapeHtml(pctLabel)})</span></div>`;
+      }
+
       return `
         <tr>
           <td>
@@ -418,6 +515,8 @@ window.ViewNodes = {
           </td>
           <td>
             <div>${statusBadge}</div>
+            ${prepullBadge}
+            ${diskBadge}
             <div style="font-size: 10px; color: var(--vscode-fg-muted); margin-top: 3px;">${escapeHtml(node.orchestration_runtime || 'K8s')}</div>
           </td>
           <td>
@@ -462,6 +561,12 @@ window.ViewNodes = {
               </button>
               <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.pruneDocker('${ip}')">
                 Prune
+              </button>
+              <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.diagnoseNode('${ip}')" title="Socket & Celery Diagnostics">
+                🩺 Diag
+              </button>
+              <button class="btn btn-secondary btn-sm" onclick="window.ViewNodes.restartService('${ip}')" title="Restart Remote Invoker Service">
+                🔄 Restart
               </button>
             </div>
           </td>
@@ -616,6 +721,10 @@ window.ViewNodes = {
       window.workbench.logTerminal("ERROR", `Error reanudando ${ip}: ${e.message}`);
       alert(`Error al reanudar: ${e.message}`);
     }
+  },
+
+  async drainNode(ip) {
+    return this.toggleDrain(ip, true);
   },
 
   async toggleDrain(ip, shouldDrain) {
@@ -895,6 +1004,32 @@ window.ViewNodes = {
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Docker prune on ${ip} failed: ${e.message}`);
       alert(`Docker prune failed: ${e.message}`);
+    }
+  },
+
+  async diagnoseNode(ip) {
+    window.workbench.logTerminal("INFO", `Running deep diagnostics on node ${ip}...`);
+    try {
+      const res = await window.apiClient.getNodeDiagnose(ip);
+      window.workbench.logTerminal("SUCCESS", `Diagnostics ${ip}: ${JSON.stringify(res)}`);
+      const checks = res.checks ? JSON.stringify(res.checks, null, 2) : JSON.stringify(res, null, 2);
+      alert(`Node ${ip} Diagnostics (${res.overall_status || res.status || 'done'}):\n\n${checks}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Diagnostics failed for ${ip}: ${e.message}`);
+      alert(`Diagnostics failed: ${e.message}`);
+    }
+  },
+
+  async restartService(ip) {
+    if (!confirm(`Restart remote invoker service on node ${ip}?`)) return;
+    window.workbench.logTerminal("WARN", `Requesting service restart on ${ip}...`);
+    try {
+      const res = await window.apiClient.restartNodeService(ip);
+      window.workbench.logTerminal("SUCCESS", `Service restart on ${ip}: ${JSON.stringify(res)}`);
+      alert(res.message || `Service restart triggered for ${ip}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Restart failed for ${ip}: ${e.message}`);
+      alert(`Restart failed: ${e.message}`);
     }
   }
 };

@@ -6,8 +6,16 @@ from frontend.api_client import ClusterApiClient
 from frontend.styles import render_page_header
 
 
-def render_audit(api_client: ClusterApiClient, token: str):
-    """Renders the Cluster Audit Trail, Security and Administrative Events dashboard."""
+def render_audit(api_client: ClusterApiClient, token: str) -> None:
+    """Renders the Cluster Audit Trail, Security and Administrative Events dashboard.
+
+    Args:
+        api_client: ClusterApiClient instance used for cluster requests.
+        token: Authentication JWT token string.
+
+    Returns:
+        None.
+    """
     render_page_header(
         title="Audit Trail & Security Governance",
         subtitle="Immutable chronological ledger of all operator interventions, resource limit modifications, and security actions.",

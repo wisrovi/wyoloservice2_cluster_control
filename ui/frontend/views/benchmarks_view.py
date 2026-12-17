@@ -6,8 +6,16 @@ from frontend.api_client import ClusterApiClient
 from frontend.styles import render_page_header
 
 
-def render_benchmarks(api_client: ClusterApiClient, token: str):
-    """Renders GPU performance comparison, throughput metrics, and leaderboard."""
+def render_benchmarks(api_client: ClusterApiClient, token: str) -> None:
+    """Renders GPU performance comparison, throughput metrics, and leaderboard.
+
+    Args:
+        api_client: ClusterApiClient instance used for cluster requests.
+        token: Authentication JWT token string.
+
+    Returns:
+        None.
+    """
     render_page_header(
         title="GPU Performance & Hardware Leaderboard",
         subtitle="Empirical throughput measurements (images/sec), epoch latency, and compute benchmarks across GPU tiers.",

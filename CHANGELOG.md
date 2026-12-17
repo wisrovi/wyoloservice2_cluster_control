@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.3] - 2026-12-15
+
+### Changed
+- **NeuralForge AI Brand & Icon Unification (`ui/static/index.html`, `ui/static/media/icono-transparente.png`):** Replaced legacy emoji favicon and inline SVG brand gem with the official `NeuralForge AI` icon asset and unified `NeuralForge AI` title across Mission Control.
+
+## [3.3.2] - 2026-12-11
+
+### Fixed & Added
+- **UI/API Contract Fixes:** Fixed Bento Card `Drain` action (`nodes.js`), Proactive Alert Banner thermal/queue field mapping (`overview.js`), `epoch_progress` string parsing (`tasks.js`), `history.js` cancelled/queued status badges, `audit.js` error reporting, `invokers_ops_repo.py` dict-wrapped `gpu_processes` handling, and `POST /api/v1/cluster/webhook/test` explicit `webhook_url` override & failure detection (`overview_router.py`, `cluster_webhook_repo.py`, `settings.js`).
+- **Live Telemetry Wiring:** Connected `overview.js` Infrastructure Health Monitor and `get_cluster_topology` to real `/api/v1/cluster/health` Samba/MinIO/Redis/Celery probes (`cluster_health_repo.py`), and updated `storage.js` Samba status & latency cards dynamically.
+- **Completed Missing UI Controls:** Implemented bottom drawer tab filtering (`PROBLEMAS`, `OUTPUT`, `CONSOLA`, `TERMINAL` in `index.html` & `app.js`), Node `Diagnose` & `Restart Service` (`nodes.js`), `Optuna Sweeps` & `K8s Events` (`tasks.js`), `Docker/K8s Image Sync Status` (`storage.js`), and `Purge Stale K8s Pods` & `Cluster Smoke Test` (`settings.js`).
+
+## [3.3.1] - 2026-12-11
+
+### Fixed
+- **Celery N+1 Broadcast Bottleneck (`invokers_repo.py`, `cluster_health_repo.py`):** Replaced per-invoker `control.inspect().active_queues()` calls with a single batched `_get_live_celery_queues()` query with short-TTL caching (bypassed for test mocks) and avoided duplicate `list_invokers()` calls in `get_cluster_health()` and SSE telemetry ticks.
+- **Redis `KEYS` Scan Amplification (`studies_repo.py`, `studies_details_repo.py`):** Added fast active-status pre-filtering in `list_active_tasks()` and a single-pass `_wyolo_index` lookup in `list_all_studies()` / `get_study_details()` to avoid thousands of repeated `wyolo:*` scans.
+- **FastAPI Event Loop Blocking (`api/backend/routers/*.py`):** Converted synchronous Redis/Celery route handlers from `async def` to `def` so Uvicorn executes them in the threadpool instead of stalling `/health` and concurrent requests; added `asyncio.CancelledError` handling to SSE `event_generator()`.
+- **Frontend Polling & HTTP HEAD Support (`ui/server.py`, `ui/static/js/app.js`):** Added `do_HEAD` handler for `/health` and static files, added `_telemetryInFlight` guard to prevent overlapping polling requests, and ensured `logout()` closes `sseSource` and clears `pollInterval`.
+
+## [3.3.0] - 2026-12-10
+
+### Added
+- **Mission Control v3.3.0 Workbench Redesign (`ui/static/`):** Unified versioning (`v3.3.0`), dynamic sidebar & operator identity badges, live statusbar dependency indicators (Redis, Watchdog, SSE), Dark/Light theme persistence (`[data-theme="light"]`), Wallboard/NOC fullscreen mode (`Ctrl+Shift+W`), keyboard shortcuts cheat-sheet (`?`), `Ctrl+K` command palette trigger, URL hash deep-linking (`#overview`, `#nodes`, etc.), non-blocking toast stack, 2-step Safety Guard confirmation modal (`confirmSafetyAction`), and responsive mobile drawer navigation.
+- **Real-Time SSE Telemetry & Live Cluster Topology (`overview_router.py`, `overview.js`):** Added `GET /api/v1/cluster/stream` Server-Sent Events endpoint and `GET /api/v1/cluster/topology` graph endpoint powering the new Live Cluster Topology Fabric and proactive thermal/offline/queue anomaly alerts.
+- **Bento Node Cards, Audit CSV Export & Auth Hardening (`nodes.js`, `audit.js`, `auth_router.py`, `reset_admin.py`):** Added switchable Bento Card Grid / Table view in Nodes, live text filtering and CSV export in Audit & Security, sliding-window rate limiting on `/api/v1/auth/login` with Redis audit event logging, and `python -m backend.reset_admin` CLI credential recovery tool.
+
+## [3.2.9] - 2026-12-09
+
+### Fixed
+- **UI Reverse Proxy & K8s NodePort Resolution (`ui/server.py`, `ui/proxy_helper.py`, `ui/static/js/api.js`):** Added `/api/` reverse-proxy forwarding in `ui/server.py`, fixed `/config.js` query-string matching, and mapped K8s UI NodePort `:30851` to API NodePort `:30001`.
+- **Redis `WRONGTYPE` Hash Handling (`base_repo.py`, `studies_details_repo.py`, `studies_lifecycle_repo.py`, `task_diagnostics_repo.py`, `dlq_repo.py`):** Added type-aware `read_wyolo_key` helper so worker Hash keys (`wyolo:results:*`, `wyolo:errors:*`) are read via `HGET` instead of failing with `WRONGTYPE`.
+- **Progress, Dozzle `:8888`, Offline Invoker Detection & Real K8s/Storage/Dataset Probes:** Exposed `completed_trials` and `epoch_progress` in study details, fixed Dozzle port `:8888`, detected expired invoker heartbeats as `offline`, eliminated fake GPU PIDs and fake image SHA256 digests, implemented real Kubernetes pod/event/prepull API integration (`k8s_api_helper.py`), real Samba/MinIO health checks, delegated remote dataset validation to NeuralForgeAI API, fixed `history.js` `p.fitness.toFixed(4)` `TypeError`, and removed hardcoded HTML login credentials.
+
+## [3.2.8] - 2026-12-01
+
+### Fixed
+- **Celery Configuration & Visibility Timeout Protection:** Defined `CELERY_BROKER_URL` and `CELERY_BACKEND_URL` in `Settings` (`api/backend/config.py`), pinned `requests` and `PyYAML` in `api/requirements.txt`, and set `broker_transport_options={"visibility_timeout": 604800}` in `get_celery_app()` to prevent premature requeuing of long-running GPU trials.
+- **Invoker Resource Limits & Pause/Drain Synchronization:** Persisted resource limits to both `invoker:{ip}:resources` Redis hashes and `invoker:{ip}:limits` JSON payloads without overwriting `max_gpu_percent` during pause, resume, or drain operations; added Celery consumer toggling, temporal pause auto-expiration, heartbeat hostname resolution, accurate TCP socket diagnostics, and disk-critical warnings.
+- **Study Dispatch, Lifecycle, DLQ & DTO Alignment:** Updated `quick_launch_test` to build nested `train`/`sweeper`/`metadata` payloads and dispatch `tasks.train_on_gpu_simple` with priority queue routing and `eta` support; protected manager nodes (`NAS_Train_service`, `neuralforge-manager`) from `terminate=True` revocations and Docker pull broadcasts; fixed DLQ full `study_id` retry/purge resolution; aligned DTO schemas across diagnostics, logs, storage, FinOps, benchmarks, housekeeping, and webhooks.
+- **SPA Workbench Client & Views:** Fixed password change payload (`current_password`), 422 error array formatting, query-param Docker pull broadcasts, valid diurnal scheduler hours (`0-23`), active node badge counts, priority queue filters, log array rendering, and audit log operator attribution.
+
+## [3.2.7] - 2026-11-30
+
+### Fixed
+- **Dynamic Multi-Key Invoker Auto-Discovery:** Resolved invoker disappearance in Cluster Control web by replacing the non-existent `invoker:*:status` pattern in `InvokersRepoMixin.list_invokers()` with dynamic multi-pattern discovery (`invoker:*:resources`, `invoker:*:heartbeat`, `invoker:*:version`, `invoker:*:status`).
+- **Telemetry & Status Reconstruction:** Updated `get_invoker()` to reliably parse hardware telemetry, NVML metrics, and dynamic limits directly from `invoker:<ip>:resources` hashes and real-time heartbeat vitality checks.
+
+## [3.2.5] - 2026-11-06
+
+### Added
+- **WPipe Dedicated Pipelines:** Extracted explicit pipeline DAGs into `api/pipelines.py` (`cluster_admin_api_pipeline`) and `ui/pipelines.py` (`cluster_admin_ui_pipeline`), enforcing WPipe Rule 1 compliance.
+- **Dependency Pinning:** Strictly pinned dependencies across `api/requirements.txt`, `ui/requirements.txt`, and `requirements-dev.txt` (`fastapi==0.110.0`, `httpx==0.27.2`, `pydantic==2.6.4`, `wpipe==2.4.0`) to prevent silent upstream breaking changes.
+- **Closure Elimination:** Refactored nested sort key definitions in `ui/frontend/views/invokers_view.py` and test mock closures in `tests/ui/test_startup_pipeline.py` into module-level functions and classes to uphold WPipe Rule 5.
+
 ## [3.2.4] - 2026-10-29
 
 ### Added

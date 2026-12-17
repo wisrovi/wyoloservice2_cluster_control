@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentación Técnica y Funcional — NeuralForge Cluster Control v3.3.2</title>
+  <style>
+    :root {
+      --bg: #0b1120; --surface: #111827; --card: #1e293b; --border: #334155;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --green: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; display: flex; }
+    nav.toc { width: 280px; position: fixed; top: 0; left: 0; bottom: 0; background: var(--surface); border-right: 1px solid var(--border); padding: 24px 18px; overflow-y: auto; }
+    nav.toc h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-top: 0; }
+    nav.toc a { display: block; color: var(--muted); text-decoration: none; padding: 6px 8px; border-radius: 6px; font-size: 13px; }
+    nav.toc a:hover { background: var(--card); color: #fff; }
+    main { margin-left: 280px; padding: 36px 48px; max-width: 1200px; width: 100%; }
+    h1, h2, h3 { color: #f8fafc; }
+    h1 { font-size: 28px; border-bottom: 2px solid var(--accent); padding-bottom: 10px; }
+    h2 { font-size: 20px; margin-top: 38px; border-left: 4px solid var(--accent); padding-left: 12px; }
+    .badge { display: inline-block; background: rgba(56,189,248,.15); color: var(--accent); border: 1px solid rgba(56,189,248,.35); padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px; background: var(--surface); border: 1px solid var(--border); }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { background: var(--card); color: #f8fafc; font-weight: 600; }
+    code { background: #0f172a; padding: 2px 6px; border-radius: 4px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #7dd3fc; }
+    .diagram-box { background: #fff; padding: 16px; border-radius: 10px; margin: 16px 0; text-align: center; }
+    .diagram-box img { max-width: 100%; height: auto; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px; margin-top: 18px; }
+    .shot-card { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .shot-card img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
+    .shot-card figcaption { padding: 12px; font-size: 12px; color: var(--muted); }
+    .shot-card figcaption strong { color: #f8fafc; }
+    @media (max-width: 900px) {
+      nav.toc { display: none; }
+      main { margin-left: 0; padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="toc">
+    <h2>NeuralForge v3.3.2</h2>
+    <a href="#intro">1. Introducción y Stack</a>
+    <a href="#arch">2. Arquitectura SPA</a>
+    <a href="#nav">3. Navegación y Estado</a>
+    <a href="#api">4. Contratos API y SSE</a>
+    <a href="#flows">5. Flujos Funcionales</a>
+    <a href="#evidencias">6. Evidencias Visuales (19)</a>
+    <a href="#validacion">7. Validación y Calidad</a>
+  </nav>
+  <main>
+    <span class="badge">v3.3.2 · SPA Vanilla JS + FastAPI</span>
+    <h1>Documentación Técnica y Funcional — NeuralForge Cluster Control</h1>
+    <p>Memoria técnica obtenida mediante ingeniería inversa del código fuente (<code>ui/static/</code>, <code>ui/server.py</code>, <code>api/backend/</code>) y verificación dinámica en navegador real.</p>
+
+    <h2 id="intro">1. Introducción y Stack Tecnológico Real</h2>
+    <p>La interfaz web de <code>wyoloservice2_cluster_control</code> está implementada como una <strong>Single-Page Application (SPA) en Vanilla JS (ES6+), HTML5 y CSS3</strong> (no utiliza React, TypeScript ni bundlers), servida mediante <code>ui/server.py</code> (Python <code>ThreadingHTTPServer</code>) en el puerto <code>8501</code> con proxy inverso hacia FastAPI (<code>:8001</code>).</p>
+    <table>
+      <thead><tr><th>Capa</th><th>Tecnología</th><th>Evidencia en repositorio</th></tr></thead>
+      <tbody>
+        <tr><td>Frontend SPA</td><td>Vanilla JS ES6+, HTML5, CSS3 (Dark/Light tokens)</td><td><code>ui/static/index.html</code>, <code>ui/static/css/workbench.css</code>, <code>ui/static/js/app.js</code></td></tr>
+        <tr><td>Cliente HTTP / SSE</td><td><code>fetch()</code> nativo (<code>ClusterApiClient</code>) + <code>EventSource</code></td><td><code>ui/static/js/api.js</code>, <code>ui/static/js/app.js</code></td></tr>
+        <tr><td>Servidor Web / Proxy</td><td>Python 3.10 <code>ThreadingHTTPServer</code> + <code>WPipe</code></td><td><code>ui/server.py</code>, <code>ui/proxy_helper.py</code>, <code>ui/pipelines.py</code></td></tr>
+        <tr><td>Backend Gateway</td><td>FastAPI + Uvicorn + <code>ClusterRepository</code> (<code>wredis</code>, Celery, K8s)</td><td><code>api/backend/app.py</code>, <code>api/backend/routers/*.py</code></td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="arch">2. Arquitectura General y de la SPA</h2>
+    <div class="diagram-box"><img src="diagramas/arquitectura_general.png" alt="Arquitectura General"></div>
+    <div class="diagram-box"><img src="diagramas/arquitectura_spa.png" alt="Arquitectura SPA"></div>
+
+    <h2 id="nav">3. Navegación, Rutas Hash y Estado</h2>
+    <p>La navegación utiliza fragmentos URL (<code>#overview</code>, <code>#dispatch</code>, <code>#tasks</code>, <code>#nodes</code>, <code>#storage</code>, <code>#benchmarks</code>, <code>#finops</code>, <code>#capabilities</code>, <code>#audit</code>, <code>#history</code>, <code>#settings</code>) sincronizados con <code>VSCodeWorkbench.switchView()</code>. El estado compartido reside en <code>window.workbench</code> y la sesión JWT en <code>localStorage</code>.</p>
+    <div class="diagram-box"><img src="diagramas/navegacion.png" alt="Diagrama de Navegación"></div>
+
+    <h2 id="api">4. Contratos API REST y Telemetría SSE</h2>
+    <table>
+      <thead><tr><th>Módulo</th><th>Endpoints</th><th>Consumo UI</th></tr></thead>
+      <tbody>
+        <tr><td>Auth</td><td><code>POST /api/v1/auth/login</code>, <code>GET /me</code>, <code>POST /change-password</code></td><td><code>app.js</code>, <code>settings.js</code></td></tr>
+        <tr><td>Cluster & SSE</td><td><code>GET /api/v1/cluster/overview</code>, <code>/health</code>, <code>/topology</code>, <code>/stream</code></td><td><code>app.js</code>, <code>overview.js</code></td></tr>
+        <tr><td>Invokers</td><td><code>GET /api/v1/invokers</code>, <code>PUT /limits</code>, <code>POST /pause</code>, <code>/drain</code>, <code>/diagnose</code>, <code>/restart-service</code>, <code>/processes</code></td><td><code>nodes.js</code>, <code>settings.js</code></td></tr>
+        <tr><td>Tasks & Queues</td><td><code>GET /tasks/active</code>, <code>/history</code>, <code>/queues</code>, <code>/sweeps</code>, <code>/quarantine</code>, <code>POST /quick-launch</code>, <code>/cancel</code>, <code>/compare</code></td><td><code>tasks.js</code>, <code>dispatch.js</code>, <code>history.js</code></td></tr>
+        <tr><td>Storage, FinOps & Admin</td><td><code>GET /storage/inspect</code>, <code>/datasets/available</code>, <code>/images/status</code>, <code>/gpu-benchmarks</code>, <code>/finops</code>, <code>/green-ai</code>, <code>/audit/logs</code>, <code>POST /smoke-test</code></td><td><code>storage.js</code>, <code>benchmarks.js</code>, <code>finops.js</code>, <code>audit.js</code>, <code>settings.js</code></td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="flows">5. Flujos Funcionales</h2>
+    <div class="diagram-box"><img src="diagramas/flujos_funcionales.png" alt="Flujos Funcionales"></div>
+
+    <h2 id="evidencias">6. Evidencias Visuales Reales (Desktop 1440×900, Interacciones y Móvil 390×844)</h2>
+    <div class="gallery">
+      <figure class="shot-card">
+      <img src="evidencias/desktop/login_desktop.png" alt="Fig. 1 — Login Overlay (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 1 — Login Overlay (1440×900)</strong><br><span>Autenticación JWT sobre #auth-overlay</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/overview_desktop.png" alt="Fig. 2 — Operations Hub (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 2 — Operations Hub (1440×900)</strong><br><span>KPIs, topología, cargas activas, cola y salud en vivo</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/nodes_desktop.png" alt="Fig. 3 — Nodos & GPUs (Tabla 1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 3 — Nodos & GPUs (Tabla 1440×900)</strong><br><span>Gestión de límites, pausas, drain, procesos, diagnóstico y reinicio</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/dispatch_desktop.png" alt="Fig. 4 — Lanzar Entrenamiento (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 4 — Lanzar Entrenamiento (1440×900)</strong><br><span>Smart Launcher YOLO, pre-flight dataset, ETA y política día/noche</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/tasks_desktop.png" alt="Fig. 5 — Gestión de Trabajos (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 5 — Gestión de Trabajos (1440×900)</strong><br><span>Trabajos activos, colas Celery, DLQ y Optuna Sweeps</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/history_desktop.png" alt="Fig. 6 — Historial de Estudios (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 6 — Historial de Estudios (1440×900)</strong><br><span>Historial Redis, curvas Optuna, comparador y exportador</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/storage_desktop.png" alt="Fig. 7 — Almacenamiento y Datasets (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 7 — Almacenamiento y Datasets (1440×900)</strong><br><span>Sondas Samba/MinIO, datasets disponibles e imágenes Docker/K8s</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/benchmarks_desktop.png" alt="Fig. 8 — GPU Benchmarks (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 8 — GPU Benchmarks (1440×900)</strong><br><span>Leaderboard empírico desde estudios completados en Redis</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/finops_desktop.png" alt="Fig. 9 — FinOps & Energía (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 9 — FinOps & Energía (1440×900)</strong><br><span>Consumo real, tarifa EUR/kWh y desglose CO2e</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/capabilities_desktop.png" alt="Fig. 10 — Capacidades I+D (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 10 — Capacidades I+D (1440×900)</strong><br><span>8 módulos post-train y matriz hardware dinámica</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/audit_desktop.png" alt="Fig. 11 — Auditoría & Seguridad (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 11 — Auditoría & Seguridad (1440×900)</strong><br><span>Registro inmutable, filtro en vivo y exportación CSV</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/desktop/settings_desktop.png" alt="Fig. 12 — Ajustes del Sistema (1440×900)" loading="lazy">
+      <figcaption><strong>Fig. 12 — Ajustes del Sistema (1440×900)</strong><br><span>Cuotas globales, Support Bundle, Scheduler, Housekeeping, Webhooks y Smoke Test</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/interacciones/command_palette.png" alt="Fig. 13 — Command Palette (Ctrl+K)" loading="lazy">
+      <figcaption><strong>Fig. 13 — Command Palette (Ctrl+K)</strong><br><span>Búsqueda instantánea de vistas, acciones, nodos y tareas</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/interacciones/nodes_bento_cards.png" alt="Fig. 14 — Nodos Bento Cards" loading="lazy">
+      <figcaption><strong>Fig. 14 — Nodos Bento Cards</strong><br><span>Vista alternativa de tarjetas con controles directos</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/interacciones/study_details_modal.png" alt="Fig. 15 — Modal Detalles de Estudio" loading="lazy">
+      <figcaption><strong>Fig. 15 — Modal Detalles de Estudio</strong><br><span>Manifiesto de reproducibilidad, diagnóstico IA y logs</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/interacciones/light_theme_overview.png" alt="Fig. 16 — Tema Claro (Light Theme)" loading="lazy">
+      <figcaption><strong>Fig. 16 — Tema Claro (Light Theme)</strong><br><span>Alternancia dinámica mediante [data-theme='light']</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/mobile/overview_mobile.png" alt="Fig. 17 — Operations Hub Móvil (390×844)" loading="lazy">
+      <figcaption><strong>Fig. 17 — Operations Hub Móvil (390×844)</strong><br><span>Vista móvil sin desbordamiento horizontal (scrollWidth=390)</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/mobile/menu_navegacion_mobile.png" alt="Fig. 18 — Menú Drawer Móvil (390×844)" loading="lazy">
+      <figcaption><strong>Fig. 18 — Menú Drawer Móvil (390×844)</strong><br><span>Navegación lateral deslizable en móvil</span></figcaption>
+    </figure>
+<figure class="shot-card">
+      <img src="evidencias/mobile/nodes_mobile.png" alt="Fig. 19 — Nodos Móvil (390×844)" loading="lazy">
+      <figcaption><strong>Fig. 19 — Nodos Móvil (390×844)</strong><br><span>Adaptación responsive de tabla/tarjetas de nodos</span></figcaption>
+    </figure>
+    </div>
+
+    <h2 id="validacion">7. Validación y Calidad</h2>
+    <ul>
+      <li><strong>Tests unitarios Docker (<code>./run_tests.sh</code>):</strong> 23/23 API + 8/8 UI pasando.</li>
+      <li><strong>Pruebas en vivo en navegador:</strong> 44 comprobaciones de lectura/diagnóstico y 5 mutaciones reversibles con 0 errores.</li>
+      <li><strong>Responsive móvil (390×844):</strong> <code>scrollWidth === 390</code> sin desbordamiento horizontal.</li>
+    </ul>
+  </main>
+</body>
+</html>

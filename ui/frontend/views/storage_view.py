@@ -6,8 +6,16 @@ from frontend.api_client import ClusterApiClient
 from frontend.styles import render_page_header
 
 
-def render_storage(api_client: ClusterApiClient, token: str):
-    """Renders the Cluster Storage Volumes and MinIO S3 administration dashboard."""
+def render_storage(api_client: ClusterApiClient, token: str) -> None:
+    """Renders the Cluster Storage Volumes and MinIO S3 administration dashboard.
+
+    Args:
+        api_client: ClusterApiClient instance used for cluster requests.
+        token: Authentication JWT token string.
+
+    Returns:
+        None.
+    """
     render_page_header(
         title="Cluster Storage & Volume Fabrics",
         subtitle="Manage shared Samba CIFS dataset volumes, MinIO S3 checkpoint buckets, and I/O throughput integrity.",

@@ -1,0 +1,483 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+    :root {
+      /* VSCode Dark+ Theme Tokens */
+      --vscode-editor-bg: #1E1E1E;
+      --vscode-sidebar-bg: #252526;
+      --vscode-activitybar-bg: #333333;
+      --vscode-statusbar-bg: #007ACC;
+      --vscode-titlebar-bg: #1F1F1F;
+      --vscode-panel-bg: #1E1E1E;
+      --vscode-tab-active-bg: #1E1E1E;
+      --vscode-tab-inactive-bg: #2D2D2D;
+      --vscode-tab-border: #007ACC;
+      --vscode-accent: #007ACC;
+      --vscode-accent-hover: #1177BB;
+      --vscode-accent-emerald: #10B981;
+      --vscode-accent-amber: #CCA700;
+      --vscode-accent-rose: #F14C4C;
+      --vscode-border: #2B2B2B;
+      --vscode-border-light: rgba(255, 255, 255, 0.08);
+      --vscode-text-main: #CCCCCC;
+      --vscode-text-bright: #FFFFFF;
+      --vscode-text-muted: #858585;
+      --vscode-list-hover: #2A2D2E;
+      --vscode-list-active: #37373D;
+      --vscode-input-bg: #3C3C3C;
+      --vscode-font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --vscode-font-code: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+    }
+
+    /* Global Workspace Layout */
+    html, body, [data-testid="stAppViewContainer"], .main {
+      font-family: var(--vscode-font-ui) !important;
+      background-color: var(--vscode-editor-bg) !important;
+      color: var(--vscode-text-main) !important;
+    }
+
+    /* Hide Streamlit default header so VSCode Top Bar sits at the very top */
+    header[data-testid="stHeader"] {
+      display: none !important;
+    }
+
+    /* Hide sidebar and collapse handle completely to give 100% full-width to workbench */
+    [data-testid="stSidebar"], [data-testid="collapsedControl"] {
+      display: none !important;
+    }
+
+    .main .block-container {
+      padding-top: 0.2rem !important;
+      padding-bottom: 3.5rem !important;
+      padding-left: 0.8rem !important;
+      padding-right: 0.8rem !important;
+      max-width: 100% !important;
+    }
+
+    /* VSCode Primary Sidebar */
+    [data-testid="stSidebar"] {
+      background-color: var(--vscode-sidebar-bg) !important;
+      border-right: 1px solid var(--vscode-border) !important;
+      box-shadow: 2px 0 8px rgba(0, 0, 0, 0.3) !important;
+    }
+
+    [data-testid="stSidebar"] > div:first-child {
+      padding-top: 0.8rem !important;
+      padding-left: 0.9rem !important;
+      padding-right: 0.9rem !important;
+    }
+
+    [data-testid="stSidebar"] hr {
+      margin: 0.8rem 0 !important;
+      border-color: var(--vscode-border) !important;
+    }
+
+    /* VSCode Navigation / Radio Options */
+    [data-testid="stSidebar"] [data-testid="stRadio"] > div {
+      gap: 2px !important;
+    }
+
+    [data-testid="stSidebar"] [data-testid="stRadio"] label {
+      background: transparent !important;
+      border-radius: 4px !important;
+      padding: 6px 10px !important;
+      color: var(--vscode-text-main) !important;
+      font-size: 0.88rem !important;
+      font-weight: 500 !important;
+      transition: background 0.15s ease !important;
+      border: 1px solid transparent !important;
+      cursor: pointer !important;
+    }
+
+    [data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+      background: var(--vscode-list-hover) !important;
+      color: var(--vscode-text-bright) !important;
+    }
+
+    [data-testid="stSidebar"] [data-testid="stRadio"] label[data-checked="true"],
+    [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+      background: var(--vscode-list-active) !important;
+      border-left: 3px solid var(--vscode-accent) !important;
+      color: var(--vscode-text-bright) !important;
+      font-weight: 600 !important;
+    }
+
+    /* VSCode Cards & Containers */
+    [data-testid="stVerticalBlockBorderWrapper"] {
+      background: #252526 !important;
+      border: 1px solid var(--vscode-border) !important;
+      border-radius: 4px !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+      transition: border-color 0.2s ease !important;
+    }
+
+    [data-testid="stVerticalBlockBorderWrapper"]:hover {
+      border-color: rgba(255, 255, 255, 0.16) !important;
+    }
+
+    /* VSCode Metric Widgets */
+    [data-testid="stMetric"] {
+      background: #252526 !important;
+      border: 1px solid var(--vscode-border) !important;
+      border-top: 2px solid var(--vscode-accent) !important;
+      border-radius: 4px !important;
+      padding: 10px 14px !important;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3) !important;
+      transition: all 0.2s ease !important;
+    }
+
+    [data-testid="stMetric"]:hover {
+      background: #2A2D2E !important;
+      border-color: var(--vscode-accent) !important;
+    }
+
+    [data-testid="stMetricLabel"] {
+      font-size: 0.76rem !important;
+      font-weight: 700 !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.04em !important;
+      color: var(--vscode-text-muted) !important;
+    }
+
+    [data-testid="stMetricValue"] {
+      font-family: var(--vscode-font-code) !important;
+      font-size: 1.6rem !important;
+      font-weight: 700 !important;
+      color: var(--vscode-text-bright) !important;
+    }
+
+    [data-testid="stMetricDelta"] {
+      font-size: 0.75rem !important;
+      font-weight: 600 !important;
+    }
+
+    /* VSCode Editor Tabs */
+    .stTabs [data-baseweb="tab-list"] {
+      background: #252526 !important;
+      border-bottom: 1px solid var(--vscode-border) !important;
+      padding: 0 !important;
+      gap: 1px !important;
+    }
+
+    .stTabs [data-baseweb="tab"] {
+      background: var(--vscode-tab-inactive-bg) !important;
+      border-radius: 0 !important;
+      color: var(--vscode-text-muted) !important;
+      font-size: 0.82rem !important;
+      font-weight: 500 !important;
+      padding: 8px 16px !important;
+      border: none !important;
+      border-top: 2px solid transparent !important;
+      border-right: 1px solid var(--vscode-border) !important;
+      transition: all 0.15s ease !important;
+    }
+
+    .stTabs [data-baseweb="tab"]:hover {
+      color: var(--vscode-text-bright) !important;
+      background: #323233 !important;
+    }
+
+    .stTabs [aria-selected="true"] {
+      background: var(--vscode-tab-active-bg) !important;
+      color: var(--vscode-text-bright) !important;
+      font-weight: 600 !important;
+      border-top: 2px solid var(--vscode-accent) !important;
+      border-bottom: 1px solid var(--vscode-tab-active-bg) !important;
+    }
+
+    /* VSCode Standard Buttons */
+    .stButton > button[kind="primary"] {
+      background: var(--vscode-accent) !important;
+      color: #FFFFFF !important;
+      border: 1px solid transparent !important;
+      border-radius: 3px !important;
+      font-size: 0.85rem !important;
+      font-weight: 600 !important;
+      padding: 6px 14px !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4) !important;
+      transition: background 0.15s ease !important;
+    }
+
+    .stButton > button[kind="primary"]:hover {
+      background: var(--vscode-accent-hover) !important;
+    }
+
+    .stButton > button[kind="secondary"] {
+      background: #3C3C3C !important;
+      color: var(--vscode-text-bright) !important;
+      border: 1px solid #454545 !important;
+      border-radius: 3px !important;
+      font-size: 0.85rem !important;
+      font-weight: 500 !important;
+      padding: 6px 14px !important;
+      transition: all 0.15s ease !important;
+    }
+
+    .stButton > button[kind="secondary"]:hover {
+      background: #4A4A4A !important;
+      border-color: #555555 !important;
+    }
+
+    /* VSCode Inputs, Textareas, Selectboxes */
+    div[data-baseweb="input"], div[data-baseweb="select"], div[data-baseweb="textarea"] {
+      background-color: var(--vscode-input-bg) !important;
+      border: 1px solid var(--vscode-input-bg) !important;
+      border-radius: 3px !important;
+      color: var(--vscode-text-bright) !important;
+      font-size: 0.88rem !important;
+    }
+
+    div[data-baseweb="input"]:focus-within, div[data-baseweb="select"]:focus-within, div[data-baseweb="textarea"]:focus-within {
+      border-color: var(--vscode-accent) !important;
+      box-shadow: 0 0 0 1px var(--vscode-accent) !important;
+    }
+
+    /* VSCode Expanders / Tree Collapsible Sections */
+    [data-testid="stExpander"] {
+      background: #252526 !important;
+      border: 1px solid var(--vscode-border) !important;
+      border-radius: 3px !important;
+      margin-bottom: 8px !important;
+    }
+
+    [data-testid="stExpander"] summary {
+      font-size: 0.85rem !important;
+      font-weight: 600 !important;
+      color: var(--vscode-text-main) !important;
+      padding: 8px 12px !important;
+      background: #2D2D2D !important;
+      border-radius: 2px !important;
+    }
+
+    [data-testid="stExpander"] summary:hover {
+      color: var(--vscode-text-bright) !important;
+      background: #333333 !important;
+    }
+
+    /* VSCode Monospace Terminal / Code Logs */
+    code, pre {
+      font-family: var(--vscode-font-code) !important;
+      background-color: #181818 !important;
+      border: 1px solid var(--vscode-border) !important;
+      border-radius: 3px !important;
+      color: #E2E8F0 !important;
+    }
+
+    /* Custom Scrollbars like Monaco / VSCode */
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #1E1E1E;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #424242;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4F4F4F;
+    }
+
+    /* Status indicator dots */
+    .pulse-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 6px;
+      animation: pulse 2s infinite;
+    }
+    .pulse-green {
+      background: #10B981;
+      box-shadow: 0 0 6px #10B981;
+    }
+    .pulse-amber {
+      background: #CCA700;
+      box-shadow: 0 0 6px #CCA700;
+    }
+    .pulse-red {
+      background: #F14C4C;
+      box-shadow: 0 0 6px #F14C4C;
+    }
+    .pulse-blue {
+      background: #007ACC;
+      box-shadow: 0 0 6px #007ACC;
+    }
+    @keyframes pulse {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.2); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+
+    /* VSCode Menu Bar Popovers (File, Edit, Selection, View, Go, Run, Terminal, Help) */
+    div[data-testid="stPopover"] {
+      display: inline-block !important;
+      margin-right: 2px !important;
+    }
+
+    div[data-testid="stPopover"] > button {
+      background: transparent !important;
+      border: 1px solid transparent !important;
+      color: #CCCCCC !important;
+      font-size: 0.8rem !important;
+      font-weight: 500 !important;
+      padding: 2px 8px !important;
+      height: 24px !important;
+      min-height: 24px !important;
+      border-radius: 3px !important;
+      box-shadow: none !important;
+      transition: background 0.1s ease, color 0.1s ease !important;
+    }
+
+    div[data-testid="stPopover"] > button:hover {
+      background: #3C3C3C !important;
+      color: #FFFFFF !important;
+      border-color: #4C4C4C !important;
+    }
+
+    div[data-testid="stPopoverBody"] {
+      background: #252526 !important;
+      border: 1px solid #454545 !important;
+      border-radius: 4px !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6) !important;
+      padding: 6px !important;
+      min-width: 250px !important;
+    }
+
+    div[data-testid="stPopoverBody"] button {
+      background: transparent !important;
+      border: none !important;
+      text-align: left !important;
+      justify-content: flex-start !important;
+      color: #CCCCCC !important;
+      font-size: 0.82rem !important;
+      padding: 6px 12px !important;
+      border-radius: 3px !important;
+      width: 100% !important;
+      transition: background 0.1s ease !important;
+    }
+
+    div[data-testid="stPopoverBody"] button:hover {
+      background: #007ACC !important;
+      color: #FFFFFF !important;
+    }
+
+    /* Sidebar Navigation Button Styles */
+    .sidebar-group-title {
+      font-size: 0.68rem !important;
+      font-weight: 800 !important;
+      color: #858585 !important;
+      letter-spacing: 0.08em !important;
+      text-transform: uppercase !important;
+      margin-top: 14px !important;
+      margin-bottom: 4px !important;
+      padding-left: 6px !important;
+    }
+
+    [data-testid="stSidebar"] button {
+      text-align: left !important;
+      justify-content: flex-start !important;
+      font-size: 0.84rem !important;
+      padding: 6px 10px !important;
+      border-radius: 4px !important;
+      height: 34px !important;
+      min-height: 34px !important;
+      box-shadow: none !important;
+      border: 1px solid transparent !important;
+      transition: all 0.15s ease !important;
+      margin-bottom: 2px !important;
+      width: 100% !important;
+    }
+
+    [data-testid="stSidebar"] button[kind="primary"] {
+      background: #37373D !important;
+      border-left: 3px solid #007ACC !important;
+      color: #FFFFFF !important;
+      font-weight: 600 !important;
+    }
+
+    [data-testid="stSidebar"] button[kind="secondary"] {
+      background: transparent !important;
+      color: #CCCCCC !important;
+    }
+
+    [data-testid="stSidebar"] button[kind="secondary"]:hover {
+      background: #2A2D2E !important;
+      color: #FFFFFF !important;
+    }
+
+    /* VSCode Top Bar Popovers (Archivo, Editar, Ver, Ejecutar, Terminal, Ayuda) */
+    div[data-testid="stPopover"] {
+      display: inline-block !important;
+      width: 100% !important;
+    }
+
+    div[data-testid="stPopover"] > button {
+      background: transparent !important;
+      border: 1px solid transparent !important;
+      box-shadow: none !important;
+      color: #CCCCCC !important;
+      font-size: 0.82rem !important;
+      font-weight: 500 !important;
+      padding: 2px 6px !important;
+      height: 28px !important;
+      min-height: 28px !important;
+      border-radius: 3px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      transition: background 0.15s ease, color 0.15s ease !important;
+      width: 100% !important;
+    }
+
+    div[data-testid="stPopover"] > button:hover {
+      background: #333333 !important;
+      color: #FFFFFF !important;
+    }
+
+    div[data-testid="stPopover"] > button:focus {
+      box-shadow: none !important;
+      border-color: transparent !important;
+    }
+
+    div[data-testid="stPopover"] > button svg {
+      display: none !important; /* Hide chevron icon */
+    }
+
+    /* Floating Context Menu Body */
+    div[data-testid="stPopoverBody"] {
+      background: #252526 !important;
+      border: 1px solid #3C3C3C !important;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6) !important;
+      border-radius: 5px !important;
+      padding: 6px 4px !important;
+      min-width: 250px !important;
+    }
+
+    div[data-testid="stPopoverBody"] button {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      color: #CCCCCC !important;
+      text-align: left !important;
+      justify-content: flex-start !important;
+      font-size: 0.82rem !important;
+      padding: 6px 12px !important;
+      height: 32px !important;
+      min-height: 32px !important;
+      border-radius: 3px !important;
+      width: 100% !important;
+      display: flex !important;
+      align-items: center !important;
+      gap: 8px !important;
+    }
+
+    div[data-testid="stPopoverBody"] button:hover {
+      background: #007ACC !important;
+      color: #FFFFFF !important;
+    }
+
+    div[data-testid="stPopoverBody"] hr {
+      margin: 4px 0 !important;
+      border-color: #3C3C3C !important;
+    }

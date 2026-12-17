@@ -7,7 +7,6 @@ from wpipe import step
 from backend.auth import seed_default_admin
 from dto.api_startup_context import ApiStartupContext
 
-
 @step(
     name="SeedAdminUser",
     version="v1.0",

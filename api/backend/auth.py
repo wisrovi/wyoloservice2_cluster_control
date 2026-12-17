@@ -12,21 +12,34 @@ import jwt
 from backend.config import settings
 from backend.redis_client import get_redis_client
 
-
 AUTH_USERS_KEY = "cluster:auth:users"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
-
 def hash_password(password: str, salt: Optional[str] = None) -> str:
-    """Hashes a password with a cryptographic salt using SHA-256."""
+    """Hashes a password with a cryptographic salt using SHA-256.
+
+    Args:
+        password: Plain text password string.
+        salt: Optional cryptographic salt.
+
+    Returns:
+        str: Salted and hashed password string in salt$hash format.
+    """
     if not salt:
         salt = secrets.token_hex(16)
     hashed = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
     return f"{salt}${hashed}"
 
-
 def verify_password(plain_password: str, stored_hash: str) -> bool:
-    """Verifies a plain password against a salt$hash string."""
+    """Verifies a plain password against a salt$hash string.
+
+    Args:
+        plain_password: Plain text password string.
+        stored_hash: Stored salt$hash representation.
+
+    Returns:
+        bool: True if passwords match, False otherwise.
+    """
     try:
         if "$" not in stored_hash:
             return False
@@ -35,7 +48,6 @@ def verify_password(plain_password: str, stored_hash: str) -> bool:
         return secrets.compare_digest(expected_hash, actual_hash)
     except Exception:
         return False
-
 
 def seed_default_admin() -> None:
     """Ensures default admin user 'wisrovi' exists in Redis on application startup."""
@@ -54,9 +66,16 @@ def seed_default_admin() -> None:
     except Exception as e:
         print(f"[AUTH SEED] Warning: Failed to seed admin user to Redis: {e}")
 
-
 def authenticate_user(username: str, password: str) -> bool:
-    """Authenticates username and password against Redis."""
+    """Authenticates username and password against Redis.
+
+    Args:
+        username: Username to authenticate.
+        password: Password to verify.
+
+    Returns:
+        bool: True if authentication succeeded, False otherwise.
+    """
     try:
         client = get_redis_client()
         stored_raw = client.hget(AUTH_USERS_KEY, username)
@@ -68,9 +87,16 @@ def authenticate_user(username: str, password: str) -> bool:
         print(f"[AUTH] Error verifying user credentials: {e}")
         return False
 
-
 def change_user_password(username: str, new_password: str) -> bool:
-    """Updates password for a user in Redis."""
+    """Updates password for a user in Redis.
+
+    Args:
+        username: Username whose password will be changed.
+        new_password: New password string.
+
+    Returns:
+        bool: True if password updated successfully, False otherwise.
+    """
     try:
         client = get_redis_client()
         if not client.hexists(AUTH_USERS_KEY, username):
@@ -82,9 +108,16 @@ def change_user_password(username: str, new_password: str) -> bool:
         print(f"[AUTH] Error changing password for {username}: {e}")
         return False
 
-
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    """Generates a signed JWT access token."""
+    """Generates a signed JWT access token.
+
+    Args:
+        data: Payload claims to encode into JWT.
+        expires_delta: Optional duration before token expiration.
+
+    Returns:
+        str: Encoded JWT token string.
+    """
     to_encode = data.copy()
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
@@ -94,9 +127,18 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
 
-
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
-    """FastAPI dependency to extract and validate the current authenticated user."""
+    """FastAPI dependency to extract and validate the current authenticated user.
+
+    Args:
+        token: Bearer JWT token from Authorization header.
+
+    Returns:
+        str: Authenticated username.
+
+    Raises:
+        HTTPException: If token is invalid or user not found.
+    """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",

@@ -9,7 +9,6 @@ from backend import __version__
 from backend.config import settings
 from dto.api_startup_context import ApiStartupContext
 
-
 @step(
     name="LoadApiSettings",
     version="v1.0",

@@ -81,8 +81,9 @@ window.ViewTasks = {
 
           <select id="tasks-queued-filter-priority" class="form-control form-control-sm" style="width: 130px;" onchange="window.ViewTasks.onQueuedFilterChange()">
             <option value="All">Todas Prioridades</option>
-            <option value="NORMAL">NORMAL</option>
-            <option value="HIGH">HIGH</option>
+            <option value="high">HIGH</option>
+            <option value="medium">MEDIUM</option>
+            <option value="low">LOW</option>
           </select>
 
           <select id="tasks-queued-filter-model" class="form-control form-control-sm" style="width: 130px;" onchange="window.ViewTasks.onQueuedFilterChange()">
@@ -188,6 +189,16 @@ window.ViewTasks = {
           </div>
         </div>
       </div>
+
+      <!-- Optuna Sweeps Section -->
+      <div class="card-section" style="margin-top: 16px;">
+        <div class="card-title">
+          <span>🎯 Optuna Hyperparameter Sweeps</span>
+        </div>
+        <div id="tasks-sweeps-container" class="table-responsive">
+          <div style="color: var(--vscode-fg-muted); font-size: 12px; padding: 12px;">Scanning Optuna sweeps...</div>
+        </div>
+      </div>
     `;
   },
 
@@ -208,7 +219,14 @@ window.ViewTasks = {
           const nodeStr = t.destination_node || t.worker_ip || "Auto";
           const model = t.model || "yolo";
           const trialsProg = t.progress ? `${t.progress.completed_trials || 0} / ${t.progress.total_trials || 0} trials` : "1 trial";
-          const epochsProg = t.epoch_progress ? `${t.epoch_progress.current_epoch || 0}/${t.epoch_progress.total_epochs || 300} epochs` : "";
+          let epochsProg = "";
+          if (typeof t.epoch_progress === "string" && t.epoch_progress.trim()) {
+            epochsProg = t.epoch_progress.includes("epoch") ? t.epoch_progress : `${t.epoch_progress} epochs`;
+          } else if (t.epoch_progress && typeof t.epoch_progress === "object") {
+            epochsProg = `${t.epoch_progress.current_epoch || 0}/${t.epoch_progress.total_epochs || t.total_epochs || 100} epochs`;
+          } else if (t.current_epoch !== undefined && t.total_epochs) {
+            epochsProg = `${t.current_epoch}/${t.total_epochs} epochs`;
+          }
           const podName = t.k8s_pod_name || "Pod";
           const podPhase = t.k8s_pod_phase || "Running";
           const dozzleUrl = t.dozzle_url || (t.worker_ip ? `http://${t.worker_ip}:8888` : null);
@@ -239,6 +257,7 @@ window.ViewTasks = {
                 <div style="display: flex; gap: 4px;">
                   ${dozzleBtn}
                   <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.viewLogs('${t.study_id}')">📜 Logs</button>
+                  <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.viewK8sEvents('${t.study_id}')">☸️ K8s</button>
                 </div>
               </td>
               <td>
@@ -313,16 +332,53 @@ window.ViewTasks = {
         if (!quarantined.length) {
           quBody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--vscode-fg-muted); padding: 16px;">DLQ Quarantine clean (0 failed tasks).</td></tr>`;
         } else {
-          quBody.innerHTML = quarantined.map(q => `
-            <tr>
-              <td><code>${escapeHtml(q.task_id || q.id)}</code></td>
-              <td><strong>${escapeHtml(q.study_name || q.study_id || 'Unknown')}</strong></td>
-              <td><span style="color: #EF4444; font-size: 11px;">${escapeHtml(q.reason || q.error || 'Fatal Error')}</span></td>
-              <td>
-                <button class="btn btn-primary btn-sm" onclick="window.ViewTasks.retryQuarantine('${q.task_id || q.id}')">Retry</button>
-              </td>
-            </tr>
-          `).join("");
+          quBody.innerHTML = quarantined.map(q => {
+            const qid = q.task_id || q.id || q.study_id;
+            const errReason = q.last_error || q.root_cause || q.reason || q.error || 'Fatal Error';
+            return `
+              <tr>
+                <td><code>${escapeHtml(qid)}</code></td>
+                <td><strong>${escapeHtml(q.study_name || q.study_id || 'Unknown')}</strong></td>
+                <td><span style="color: #EF4444; font-size: 11px;">${escapeHtml(errReason)}</span></td>
+                <td>
+                  <div style="display: flex; gap: 4px;">
+                    <button class="btn btn-primary btn-sm" onclick="window.ViewTasks.retryQuarantine('${escapeHtml(qid)}')">Retry</button>
+                    <button class="btn btn-danger btn-sm" onclick="window.ViewTasks.purgeQuarantine('${escapeHtml(qid)}')">Purge</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join("");
+        }
+      } catch (_) {}
+
+      // 4. Optuna Sweeps
+      try {
+        const swRes = await window.apiClient.getSweeps();
+        const sweeps = Array.isArray(swRes) ? swRes : (swRes.sweeps || []);
+        const swWrap = document.getElementById("tasks-sweeps-container");
+        if (swWrap) {
+          if (!sweeps.length) {
+            swWrap.innerHTML = `<div style="color: var(--vscode-fg-muted); font-size: 12px; padding: 12px;">No active or recent Optuna hyperparameter sweeps.</div>`;
+          } else {
+            swWrap.innerHTML = `
+              <table class="vscode-table">
+                <thead><tr><th>Sweep ID</th><th>Name</th><th>Status</th><th>Trials</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${sweeps.map(s => {
+                    const sid = s.sweep_id || s.study_id || s.id;
+                    return `<tr>
+                      <td><code>${escapeHtml(sid)}</code></td>
+                      <td><strong>${escapeHtml(s.study_name || sid)}</strong></td>
+                      <td><span class="badge badge-blue">${escapeHtml(s.status || 'active')}</span></td>
+                      <td>${s.completed_trials || 0} / ${s.total_trials || 1}</td>
+                      <td><button class="btn btn-danger btn-sm" onclick="window.ViewTasks.cancelSweep('${escapeHtml(sid)}')">🛑 Cancel Sweep</button></td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            `;
+          }
         }
       } catch (_) {}
 
@@ -352,10 +408,17 @@ window.ViewTasks = {
     window.workbench.logTerminal("INFO", `Fetching execution logs for study ${studyId}...`);
     try {
       const logs = await window.apiClient.request(`/api/v1/tasks/${encodeURIComponent(studyId)}/logs`);
-      const logText = logs.logs || logs.output || JSON.stringify(logs, null, 2);
+      const rawLines = Array.isArray(logs?.logs)
+        ? logs.logs
+        : (typeof logs?.logs === "string"
+            ? logs.logs.split("\n")
+            : (typeof logs?.output === "string" ? logs.output.split("\n") : [JSON.stringify(logs)]));
       window.workbench.logTerminal("INFO", `--- LOGS FOR ${studyId} ---`);
-      logText.split("\n").slice(-25).forEach(line => {
-        if (line.trim()) window.workbench.logTerminal("INFO", line);
+      rawLines.slice(-25).forEach(item => {
+        const line = typeof item === "string"
+          ? item
+          : (item?.message || item?.line || JSON.stringify(item));
+        if (line && String(line).trim()) window.workbench.logTerminal("INFO", String(line));
       });
       window.workbench.logTerminal("INFO", `--- END LOGS ---`);
       if (window.workbench.panelCollapsed) {
@@ -363,6 +426,35 @@ window.ViewTasks = {
       }
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Failed to retrieve logs: ${e.message}`);
+    }
+  },
+
+  async viewK8sEvents(studyId) {
+    window.workbench.logTerminal("INFO", `Fetching Kubernetes pod events for ${studyId}...`);
+    try {
+      const res = await window.apiClient.getTaskK8sEvents(studyId);
+      const events = res?.events || res || [];
+      const text = Array.isArray(events) && events.length
+        ? events.map(ev => typeof ev === "string" ? ev : `[${ev.type || 'Normal'}] ${ev.reason || ''}: ${ev.message || JSON.stringify(ev)}`).join("\n")
+        : JSON.stringify(res, null, 2);
+      window.workbench.logTerminal("INFO", `K8s Events (${studyId}): ${text}`);
+      alert(`Kubernetes Pod Events (${studyId}):\n\n${text}`);
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Failed to fetch K8s events: ${e.message}`);
+      alert(`K8s events error: ${e.message}`);
+    }
+  },
+
+  async cancelSweep(sweepId) {
+    if (!confirm(`Cancel Optuna sweep '${sweepId}' and all its active trials?`)) return;
+    window.workbench.logTerminal("WARN", `Cancelling Optuna sweep ${sweepId}...`);
+    try {
+      await window.apiClient.cancelSweep(sweepId);
+      window.workbench.logTerminal("SUCCESS", `Sweep ${sweepId} cancelled.`);
+      await this.load();
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Failed to cancel sweep: ${e.message}`);
+      alert(`Cancel sweep failed: ${e.message}`);
     }
   },
 
@@ -374,6 +466,18 @@ window.ViewTasks = {
       await this.load();
     } catch (e) {
       window.workbench.logTerminal("ERROR", `Retry failed: ${e.message}`);
+    }
+  },
+
+  async purgeQuarantine(taskId) {
+    if (!confirm(`Permanently purge quarantined task '${taskId}' from DLQ?`)) return;
+    window.workbench.logTerminal("WARN", `Purging quarantined task ${taskId}...`);
+    try {
+      await window.apiClient.purgeQuarantine(taskId);
+      window.workbench.logTerminal("SUCCESS", `Task ${taskId} purged from DLQ.`);
+      await this.load();
+    } catch (e) {
+      window.workbench.logTerminal("ERROR", `Purge failed: ${e.message}`);
     }
   },
 
@@ -458,17 +562,20 @@ window.ViewTasks = {
     const modelFilter = document.getElementById("tasks-queued-filter-model")?.value || "All";
 
     const filtered = (this.queuedData || []).filter(t => {
-      if (queueFilter !== "All" && (t.queue_name || "wyolo_gpu_queue") !== queueFilter) return false;
-      if (prioFilter !== "All" && ((t.priority || "NORMAL").toUpperCase()) !== prioFilter) return false;
+      const tQueue = t.queue_name || t.queue || "wyolo_gpu_queue";
+      const tId = t.task_id || t.id || "";
+      const tPrio = String(t.priority || "low").toLowerCase();
+      if (queueFilter !== "All" && tQueue !== queueFilter) return false;
+      if (prioFilter !== "All" && tPrio !== prioFilter.toLowerCase()) return false;
       if (modelFilter !== "All" && (t.model || "yolo") !== modelFilter) return false;
       if (q) {
         const text = [
           t.study_name || "",
-          t.task_id || "",
+          tId,
           t.author || "",
           t.model || "",
           t.dataset || "",
-          t.queue_name || ""
+          tQueue
         ].join(" ").toLowerCase();
         if (!text.includes(q)) return false;
       }
@@ -492,7 +599,7 @@ window.ViewTasks = {
     }
 
     window.workbench.logTerminal("WARN", `Cancelando en lote ${filtered.length} tareas filtradas...`);
-    const taskIds = filtered.map(t => t.task_id);
+    const taskIds = filtered.map(t => t.task_id || t.id).filter(Boolean);
 
     try {
       const res = await window.apiClient.deleteQueuedTasksBatch(taskIds);
@@ -516,7 +623,7 @@ window.ViewTasks = {
 
     if (queueSel) {
       const curr = queueSel.value || "All";
-      const queues = Array.from(new Set(tasks.map(t => t.queue_name || "wyolo_gpu_queue"))).filter(Boolean).sort();
+      const queues = Array.from(new Set(tasks.map(t => t.queue_name || t.queue || "wyolo_gpu_queue"))).filter(Boolean).sort();
       queueSel.innerHTML = `<option value="All">Todas las Colas / Nodos</option>` +
         queues.map(q => `<option value="${escapeHtml(q)}">${escapeHtml(q)}</option>`).join("");
       queueSel.value = queues.includes(curr) ? curr : "All";
@@ -579,17 +686,20 @@ window.ViewTasks = {
     const modelFilter = document.getElementById("tasks-queued-filter-model")?.value || "All";
 
     const filtered = (this.queuedData || []).filter(t => {
-      if (queueFilter !== "All" && (t.queue_name || "wyolo_gpu_queue") !== queueFilter) return false;
-      if (prioFilter !== "All" && ((t.priority || "NORMAL").toUpperCase()) !== prioFilter) return false;
+      const tQueue = t.queue_name || t.queue || "wyolo_gpu_queue";
+      const tId = t.task_id || t.id || "";
+      const tPrio = String(t.priority || "low").toLowerCase();
+      if (queueFilter !== "All" && tQueue !== queueFilter) return false;
+      if (prioFilter !== "All" && tPrio !== prioFilter.toLowerCase()) return false;
       if (modelFilter !== "All" && (t.model || "yolo") !== modelFilter) return false;
       if (q) {
         const text = [
           t.study_name || "",
-          t.task_id || "",
+          tId,
           t.author || "",
           t.model || "",
           t.dataset || "",
-          t.queue_name || ""
+          tQueue
         ].join(" ").toLowerCase();
         if (!text.includes(q)) return false;
       }
@@ -642,9 +752,10 @@ window.ViewTasks = {
     if (btnNext) btnNext.disabled = (this.queuedPage >= totalPages);
 
     tbody.innerHTML = pagedTasks.map(t => {
-      const studyName = t.study_name || t.task_id || "Queued Job";
+      const tid = t.task_id || t.id || "";
+      const studyName = t.study_name || tid || "Queued Job";
       const author = t.author || "Unknown";
-      const qName = t.queue_name || "wyolo_gpu_queue";
+      const qName = t.queue_name || t.queue || "wyolo_gpu_queue";
       const isNodeQueue = qName.includes(".") || qName.startsWith("192.") || qName.startsWith("worker");
       const targetBadge = isNodeQueue
         ? `<span class="badge badge-green" title="Direct Node Queue">${escapeHtml(qName)}</span>`
@@ -656,7 +767,7 @@ window.ViewTasks = {
       const batchSize = t.batch_size !== undefined && t.batch_size !== null ? (t.batch_size === -1 ? "auto batch" : `b:${t.batch_size}`) : "";
       const imgsz = t.imgsz ? `sz:${t.imgsz}` : "";
       const specsSummary = [epochs, batchSize, imgsz].filter(Boolean).join(" • ");
-      const prio = (t.priority || "NORMAL").toUpperCase();
+      const prio = (t.priority || "low").toUpperCase();
       const prioBadge = prio === "HIGH"
         ? `<span class="badge badge-amber">${prio}</span>`
         : `<span class="badge badge-blue">${prio}</span>`;
@@ -666,7 +777,7 @@ window.ViewTasks = {
         <tr>
           <td>
             <div><strong>${escapeHtml(studyName)}</strong></div>
-            <div style="font-size: 10px; color: var(--vscode-fg-muted); font-family: var(--vscode-mono-family);">${escapeHtml(t.task_id || '')}</div>
+            <div style="font-size: 10px; color: var(--vscode-fg-muted); font-family: var(--vscode-mono-family);">${escapeHtml(tid)}</div>
           </td>
           <td>
             <div style="font-weight: 500; color: var(--vscode-fg-bright); font-size: 12px;">👤 ${escapeHtml(author)}</div>
@@ -687,13 +798,13 @@ window.ViewTasks = {
           <td><span style="font-size: 11px; color: var(--vscode-fg-muted);">${escapeHtml(queuedAt)}</span></td>
           <td>
             <div style="display: flex; gap: 4px;">
-              <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.promoteTask('${t.task_id}')" title="Promote to High Priority Queue">
+              <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.promoteTask('${tid}')" title="Promote to High Priority Queue">
                 ⬆️ High
               </button>
-              <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.reassignTask('${t.task_id}')" title="Reassign Target Queue">
+              <button class="btn btn-secondary btn-sm" onclick="window.ViewTasks.reassignTask('${tid}')" title="Reassign Target Queue">
                 ➡️ Reassign
               </button>
-              <button class="btn btn-danger btn-sm" id="btn-tasks-del-${t.task_id}" onclick="window.ViewTasks.deleteTask('${t.task_id}', '${escapeHtml(studyName)}')" title="Delete from Queue">
+              <button class="btn btn-danger btn-sm" id="btn-tasks-del-${tid}" onclick="window.ViewTasks.deleteTask('${tid}', '${escapeHtml(studyName)}')" title="Delete from Queue">
                 🗑️ Delete
               </button>
             </div>

@@ -1,6 +1,6 @@
 # 🎛️ NeuralForge Cluster Admin (`wyoloservice2_cluster_control`)
 
-![Version](https://img.shields.io/badge/version-3.2.4-blue.svg)
+![Version](https://img.shields.io/badge/version-3.3.2-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 ![Python](https://img.shields.io/badge/python-3.10-blue.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker)
@@ -14,7 +14,7 @@
 This microservice combines a high-performance RESTful API backend with an ultra-responsive, zero-latency Cloud SaaS single-page application:
 
 *   **FastAPI (v0.110+):** Asynchronous Python framework providing RESTful API gateways, automatic OpenAPI/Swagger documentation (`/docs`), dependency injection, and high concurrency.
-*   **Modern Cloud SaaS SPA (HTML5 + CSS3 + Vanilla JS):** High-performance single page application (< 80MB Docker image, < 10MB runtime RAM) featuring a modern dark glassmorphic design system (`Inter` & `JetBrains Mono`), top HUD ribbon with cluster health pulse, command search palette (`Ctrl+P` / `Ctrl+K`), horizontal navigation pill bar for instant access to all 11 operational views, collapsible bottom diagnostic and output logs drawer (`Ctrl+J`), and responsive telemetry widgets.
+*   **Mission Control SPA (HTML5 + CSS3 + Vanilla JS ES6+):** High-performance zero-build single-page application (< 80MB Docker image) featuring Dark/Light themes (`Inter` & `JetBrains Mono`), grouped left sidebar navigation, Command Palette (`Ctrl+K` / `Ctrl+P`), Wallboard NOC mode (`Ctrl+Shift+W`), real-time SSE telemetry (`/api/v1/cluster/stream`), 2-step Safety Guard confirmation modals, collapsible bottom diagnostic drawer (`Ctrl+J` with 4 interactive filter tabs), and responsive desktop/mobile layouts (`1440×900` / `390×844`).
 *   **Redis (v5.0+):** Low-latency in-memory data store for live physical heartbeats (`physical_*`), worker resource limits (`invoker:*:resources`), operator credentials (`cluster:auth:users`), scheduling policies, and dead-letter queues (`cluster:dlq:tasks`).
 *   **Celery (v5.3+):** Asynchronous task and control protocol for real-time queue inspection (`active_queues`), worker signal delivery, scheduled delayed trial dispatch (`eta`), and cluster-wide Docker image broadcast synchronization (`force_docker_pull`).
 *   **Optuna & Hyperparameter Sweeps:** Multi-trial sweep aggregation, metric convergence tracking, real-time learning curves, and batch cancellation.
@@ -32,12 +32,12 @@ This microservice combines a high-performance RESTful API backend with an ultra-
 
 ```mermaid
 flowchart TD
-    subgraph UI_Layer [Frontend Layer - Modern Cloud SaaS SPA :8501]
-        Login[🔐 Auth Overlay] --> Console[⚡ NeuralForge Cloud Console]
-        Console --> Topbar[📑 Topbar: Cluster Health Pulse | Command Palette Ctrl+P | Quick Launch]
-        Console --> NavPills[🧭 Navigation Pills: Operations | Nodes | Dispatch | Tasks | FinOps...]
+    subgraph UI_Layer [Frontend Layer - Mission Control SPA :8501]
+        Login[🔐 Auth Overlay] --> Console[⚡ NeuralForge Mission Control]
+        Console --> Topbar[📑 Topbar: Breadcrumbs | Command Palette Ctrl+K | Quick Launch | Theme & Wallboard]
+        Console --> Sidebar[🧭 Left Sidebar: 11 Operational Views & Live Badges]
         Console --> Viewports[📊 11 Dynamic High-Performance Viewports]
-        Console --> TerminalDrawer[💻 Collapsible Bottom Diagnostic Drawer Ctrl+J]
+        Console --> TerminalDrawer[💻 Collapsible Bottom Drawer Ctrl+J: Problems / Output / Console / Terminal]
     end
 
     subgraph API_Layer [API Gateway - FastAPI :8001]
@@ -111,6 +111,8 @@ wyoloservice2_cluster_control/
 │   ├── states/                  # LoadUiSettings, WaitForApi, LaunchWorkbench
 │   └── static/                  # Modern Glassmorphic SPA (HTML5, CSS3, Vanilla JS views)
 ├── tests/api/  tests/ui/        # Dockerized pytest suites
+├── docs/web/                    # Reverse-engineered Web SPA docs (MD, HTML, DOCX), Mermaid diagrams & screenshots
+├── cluster_control_audit.csv    # End-to-end UI/API functionality audit matrix (63 items)
 ├── docker-compose.yml           # API + UI stack with healthchecks
 ├── Makefile                     # build / up / down / logs / test / push
 ├── control_host.env.example     # Runtime configuration template
@@ -213,6 +215,17 @@ make coverage  # Runs coverage analysis inside Docker container
 
 ---
 
+## 📚 Web Interface Documentation (`docs/web/`)
+
+Comprehensive reverse-engineered documentation, architecture diagrams, real browser screenshots (`1440×900` desktop & `390×844` mobile), and validation reports are maintained in `docs/web/`:
+
+*   [DOCUMENTACION_PROYECTO.md](docs/web/DOCUMENTACION_PROYECTO.md) — Full technical & functional Markdown reference (Vanilla JS SPA architecture, state, routing, API/SSE contracts).
+*   [DOCUMENTACION_PROYECTO.html](docs/web/DOCUMENTACION_PROYECTO.html) — Interactive HTML documentation with architecture diagrams and visual evidence gallery.
+*   [Documentacion_y_Mockups_Web.docx](docs/web/Documentacion_y_Mockups_Web.docx) — Editorial Word technical specification (19 pages, visually validated).
+*   [cluster_control_audit.csv](cluster_control_audit.csv) — Exhaustive 63-item UI/API functionality audit matrix.
+
+---
+
 ## 👨‍💻 Author & License
 
 *   **Author:** William Steve Rodriguez Villamizar (`wisrovi`)
@@ -222,6 +235,45 @@ make coverage  # Runs coverage analysis inside Docker container
 ---
 
 ## 📝 Changelog
+
+### v3.3.2 (2026-12-11)
+*   **Full UI/API Contract Audit & Remediation (`cluster_control_audit.csv`):**
+    *   Fixed broken Card View `Drain` button (`nodes.js`), Proactive Alerts thermal/queued checks (`overview.js`), string/object `epoch_progress` parsing (`tasks.js`), and `POST /api/v1/cluster/webhook/test` URL override & delivery verification (`overview_router.py`, `cluster_webhook_repo.py`, `settings.js`).
+    *   Connected live `/api/v1/cluster/health` probes (Redis latency, Samba TCP, MinIO HTTP, Celery status) to `overview.js` Infrastructure Health Monitor and topology graph, and live Samba status/latency to `storage.js`.
+    *   Implemented interactive bottom panel tabs (`PROBLEMAS`, `OUTPUT`, `CONSOLA`, `TERMINAL`), Node Diagnose & Restart actions (`nodes.js`), Optuna Sweeps & K8s Events (`tasks.js`), Docker/K8s Image Sync Status (`storage.js`), and K8s Stale Pod Purge & Smoke Test (`settings.js`).
+
+### v3.3.1 (2026-12-11)
+*   **High-Concurrency Event Loop & Redis/Celery Performance Overhaul:**
+    *   Eliminated N+1 Celery `control.inspect().active_queues()` broadcasts in `InvokersRepoMixin.list_invokers()` by batching queue discovery into a single cached probe (`_get_live_celery_queues`), reducing response time from ~9.1s to <100ms.
+    *   Added in-memory pre-indexing (`_wyolo_index`) in `StudiesRepoMixin.list_all_studies()` and fast active-status pre-filtering in `list_active_tasks()`, eliminating thousands of redundant Redis `KEYS` scans.
+    *   Converted blocking synchronous FastAPI route handlers (`async def` -> `def`) across all API routers so Uvicorn runs them in the worker threadpool without blocking `/health` or SSE streams; eliminated duplicate `list_invokers()` calls in `stream_cluster_telemetry` and `get_cluster_health()`.
+    *   Added `do_HEAD` support in `ui/server.py`, overlap guards (`_telemetryInFlight`) in `app.js` background polling, and clean SSE/polling teardown on `logout()`.
+
+### v3.3.0 (2026-12-10)
+*   **Mission Control Redesign & Real-Time SSE:** Added Server-Sent Events (`/api/v1/cluster/stream`), live cluster topology graph (`/api/v1/cluster/topology`), proactive anomaly alerts, Bento Node Cards view, Light/Dark theme toggle, Wallboard NOC mode (`Ctrl+Shift+W`), `Ctrl+K` command palette, 2-step Safety Guard confirmation modal, Toast notifications, Audit CSV export, login rate limiting, and `backend.reset_admin` CLI recovery utility.
+
+### v3.2.8 (2026-12-01)
+*   **Full-Stack Telemetry, Celery Broker Safety & Governance Synchronization:**
+    *   Fixed `Settings.CELERY_BROKER_URL` / `CELERY_BACKEND_URL` in `api/backend/config.py` and configured `broker_transport_options={"visibility_timeout": 604800}` in `get_celery_app()` so Celery inspections never reset 7-day GPU trial visibility timeouts.
+    *   Synchronized dynamic invoker limits (`max_gpu_percent`, `max_ram`, `max_cpu_cores`, `shm_size_gb`) across both `invoker:{ip}:resources` Redis hashes and `invoker:{ip}:limits` JSON keys, returning complete live node details.
+    *   Refactored invoker pause, resume, and drain workflows to preserve configured GPU caps, manage Celery queue consumers (`add_consumer` / `cancel_consumer`), auto-expire temporal pauses, surface disk-critical warnings, and synchronize drain state with `wyoloservice2_invoker`.
+    *   Hardened study dispatch (`tasks.train_on_gpu_simple` with nested YAML config, priority queues, and ETA support), safe worker-only task revocation (excluding manager nodes), DLQ full `study_id` resolution, and DTO field alignment across diagnostics, storage, FinOps, benchmarks, housekeeping, and webhooks.
+    *   Aligned SPA frontend views (`api.js`, `app.js`, `dispatch.js`, `nodes.js`, `overview.js`, `tasks.js`, `history.js`, `storage.js`, `audit.js`) and dynamic version reporting (`v3.2.8`).
+
+### v3.2.7 (2026-11-30)
+*   **Dynamic Multi-Key Invoker Auto-Discovery & Real-Time Status Resolution:**
+    *   Fixed invoker node discovery in `InvokersRepoMixin.list_invokers()` by querying all active Redis key patterns (`invoker:*:resources`, `invoker:*:heartbeat`, `invoker:*:version`, `invoker:*:status`), resolving the issue where only fallback nodes appeared in the UI.
+    *   Enhanced `get_invoker()` to seamlessly reconstruct full telemetry, NVML physical metrics, dynamic limits, and K8s readiness from live Redis hash resources and heartbeat vitality signals.
+    *   Accurately distinguishes online vs offline/draining/paused invokers based on active heartbeat TTL and maintenance drain keys.
+
+### v3.2.6 (2026-11-06)
+*   **100% WPipe MCP Architectural Compliance & Complete Modular Refactoring:**
+    *   Achieved full compliance with `validate_wpipe_project` for both API (`api/`) and UI (`ui/`).
+    *   Modularized large UI stylesheets, API clients, and application orchestrator into single-responsibility subpackages under 200 lines (`styles/`, `client/`, `workbench_*`).
+    *   Decomposed all Streamlit and Workbench view modules exceeding 200 lines into structured subpackages (`overview_*`, `settings_*`, `history_*`, `dispatch_*`, `invokers_*`, `tasks_*`).
+    *   Standardized 100% strict English across code, docstrings (Google-style with typed `Args` and `Returns`), UI labels, and comments.
+    *   Hardened FastAPI route responses, DTO models, and Celery dispatch parameters for robust error handling and resilience.
+    *   All 23 API and UI unit tests passing cleanly in Docker with 80% API and 98% UI coverage.
 
 ### v3.2.4 (2026-10-29)
 *   **Detailed Waiting Celery Queue Metadata:** Enhanced the queue backlog inspector to display sender/author (`👤 author`), experiment/study name, target task type, training specifications (epochs, batch size, image resolution), dataset path, and fitness optimization metric.
@@ -258,6 +310,9 @@ make coverage  # Runs coverage analysis inside Docker container
     *   Added fixed wall-clock time input to Workbench modal (`ui/static/js/views/nodes.js`) and API client (`ui/static/js/api.js`) allowing operators to pause an invoker until a scheduled time (e.g., `18:30`).
     *   Added batch schedule pause action (`⏰ Pausa Lote` / `⏰ Pausa Hasta...`) across all cluster nodes.
     *   Enhanced node cards with live scheduled resumption badges and direct `/dev/shm` indicators.
+
+### v3.2.7 (2026-11-10)
+*   **Celery Redis-py Dependency Compatibility:** Updated `redis` requirement from `==5.0.3` to `>=6.1.0,<7` in `api/requirements.txt` to eliminate Kombu transport incompatibility.
 
 ### v3.1.9 (2026-10-28)
 *   **Scheduled Invoker Pause Wakeup & Process Schema Hardening:**

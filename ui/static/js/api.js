@@ -1,6 +1,6 @@
 /**
- * NeuralForge Cluster Admin v3.1.8 — REST Client
- * Communicates directly with FastAPI backend on :8001
+ * NeuralForge Cluster Admin v3.2.9 — REST Client
+ * Communicates with FastAPI backend directly or via UI reverse proxy
  */
 
 class ClusterApiClient {
@@ -14,8 +14,17 @@ class ClusterApiClient {
     if (window.__CLUSTER_CONFIG__ && window.__CLUSTER_CONFIG__.apiUrl) {
       return window.__CLUSTER_CONFIG__.apiUrl.replace(/\/$/, "");
     }
-    const hostname = window.location.hostname || "localhost";
-    return `http://${hostname}:8001`;
+    const protocol = (window.location && window.location.protocol) || "http:";
+    const hostname = (window.location && window.location.hostname) || "localhost";
+    const port = (window.location && window.location.port) ? String(window.location.port) : "";
+    if (port === "30851") {
+      return `${protocol}//${hostname}:30001`;
+    }
+    if (port === "" || port === "80" || port === "443") {
+      return window.location.origin;
+    }
+    const fallbackPort = (window.__CLUSTER_CONFIG__ && window.__CLUSTER_CONFIG__.apiPublicPort) || "8001";
+    return `${protocol}//${hostname}:${fallbackPort}`;
   }
 
   getToken() {
@@ -81,7 +90,15 @@ class ClusterApiClient {
         let errorMsg = `HTTP ${response.status}: ${response.statusText}`;
         try {
           const errorData = await response.json();
-          if (errorData.detail) errorMsg = errorData.detail;
+          if (Array.isArray(errorData.detail)) {
+            errorMsg = errorData.detail
+              .map(e => `${(e.loc || []).slice(-1)[0] || "field"}: ${e.msg}`)
+              .join("; ");
+          } else if (errorData.detail) {
+            errorMsg = typeof errorData.detail === "string"
+              ? errorData.detail
+              : JSON.stringify(errorData.detail);
+          }
         } catch (_) {}
         if (window.workbench) {
           window.workbench.logTerminal("ERROR", `${options.method || "GET"} ${endpoint} failed (${elapsed}ms): ${errorMsg}`);
@@ -123,7 +140,7 @@ class ClusterApiClient {
   async changePassword(oldPassword, newPassword) {
     return this.request("/api/v1/auth/change-password", {
       method: "POST",
-      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+      body: JSON.stringify({ current_password: oldPassword, new_password: newPassword }),
     });
   }
 
@@ -183,9 +200,9 @@ class ClusterApiClient {
   }
 
   async broadcastDockerPull(imageTag = null) {
-    return this.request("/api/v1/cluster/images/broadcast-pull", {
+    const qs = imageTag ? `?target_image=${encodeURIComponent(imageTag)}` : "";
+    return this.request(`/api/v1/cluster/images/broadcast-pull${qs}`, {
       method: "POST",
-      body: JSON.stringify({ image: imageTag }),
     });
   }
 
@@ -364,13 +381,26 @@ class ClusterApiClient {
     });
   }
 
+  async purgeQuarantine(taskId) {
+    return this.request(`/api/v1/tasks/quarantine/${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
+    });
+  }
+
   // --- Smart Dispatch & Pre-flight ---
   async inspectDataset(path) {
     return this.request(`/api/v1/cluster/datasets/inspect?dataset_path=${encodeURIComponent(path)}`);
   }
 
-  async recommendNode(model = "yolov8n-cls.pt") {
-    return this.request(`/api/v1/cluster/recommend-node?model=${encodeURIComponent(model)}`);
+  async recommendNode(model = "yolov8n-cls.pt", minVramGb = null, batchSize = null) {
+    let url = `/api/v1/cluster/recommend-node?model=${encodeURIComponent(model)}`;
+    if (minVramGb !== null && minVramGb !== undefined) {
+      url += `&min_vram_gb=${encodeURIComponent(minVramGb)}`;
+    }
+    if (batchSize !== null && batchSize !== undefined) {
+      url += `&batch_size=${encodeURIComponent(batchSize)}`;
+    }
+    return this.request(url);
   }
 
   async estimateDuration(model = "yolov8n-cls.pt", epochs = 1, dataset = "/examples/") {
@@ -434,6 +464,46 @@ class ClusterApiClient {
       method: "POST",
       body: JSON.stringify({ rate_eur_per_kwh: rateEur }),
     });
+  }
+
+  async getClusterTopology() {
+    return this.request("/api/v1/cluster/topology");
+  }
+
+  async getNodeDiagnose(ip) {
+    return this.request(`/api/v1/invokers/${encodeURIComponent(ip)}/diagnose`);
+  }
+
+  async cancelSweep(sweepId) {
+    return this.request(`/api/v1/tasks/sweeps/${encodeURIComponent(sweepId)}/cancel`, {
+      method: "POST",
+    });
+  }
+
+  async getTaskK8sEvents(studyId) {
+    return this.request(`/api/v1/tasks/${encodeURIComponent(studyId)}/k8s-events`);
+  }
+
+  async getImagesStatus(targetImage = "wisrovi/train_service:worker_executor_v1.0.0") {
+    return this.request(`/api/v1/cluster/images/status?target_image=${encodeURIComponent(targetImage)}`);
+  }
+
+  async purgeStaleK8sPods() {
+    return this.request("/api/v1/cluster/k8s/purge-stale-pods", {
+      method: "POST",
+    });
+  }
+
+  async runSmokeTest() {
+    return this.request("/api/v1/cluster/smoke-test", {
+      method: "POST",
+    });
+  }
+
+  getStreamUrl() {
+    const token = this.getToken();
+    if (!token) return null;
+    return `${this.baseUrl}/api/v1/cluster/stream?token=${encodeURIComponent(token)}`;
   }
 }
 

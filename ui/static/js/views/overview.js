@@ -29,6 +29,9 @@ window.ViewOverview = {
         </div>
       </div>
 
+      <!-- Proactive Anomaly Alert Banner -->
+      <div id="overview-alerts-banner" style="display:none;"></div>
+
       <!-- Top KPI Metrics Cards -->
       <div class="metrics-ribbon" id="overview-ribbon">
         <div class="metric-card">
@@ -60,6 +63,17 @@ window.ViewOverview = {
           <div class="metric-label">Queued Backlog</div>
           <div class="metric-value" id="metric-queued" style="color: #F59E0B;">--</div>
           <div class="metric-sub" id="metric-queued-sub">Pending in Celery</div>
+        </div>
+      </div>
+
+      <!-- Live Topology Fabric -->
+      <div class="card-section" style="margin-bottom: 16px;">
+        <div class="card-title">
+          <span>🕸️ Live Cluster Topology Fabric (Manager → Redis → Invokers)</span>
+          <span class="badge badge-blue" id="topology-summary-badge">Syncing...</span>
+        </div>
+        <div class="topology-grid" id="overview-topology-grid">
+          <div style="font-size: 12px; color: var(--text-muted);">Cargando topología en vivo...</div>
         </div>
       </div>
 
@@ -156,8 +170,9 @@ window.ViewOverview = {
 
           <select id="overview-queued-filter-priority" class="form-control form-control-sm" style="width: 130px;" onchange="window.ViewOverview.onQueuedFilterChange()">
             <option value="All">Todas Prioridades</option>
-            <option value="NORMAL">NORMAL</option>
-            <option value="HIGH">HIGH</option>
+            <option value="high">HIGH</option>
+            <option value="medium">MEDIUM</option>
+            <option value="low">LOW</option>
           </select>
 
           <select id="overview-queued-filter-model" class="form-control form-control-sm" style="width: 130px;" onchange="window.ViewOverview.onQueuedFilterChange()">
@@ -283,7 +298,10 @@ window.ViewOverview = {
 
   async load() {
     try {
-      const overview = await window.apiClient.getOverview();
+      const [overview, healthRes] = await Promise.all([
+        window.apiClient.getOverview(),
+        window.apiClient.getHealth().catch(() => null),
+      ]);
       const nodes = overview.invokers || overview.workers || [];
 
       // Fetch active tasks directly to ensure complete fidelity
@@ -293,10 +311,43 @@ window.ViewOverview = {
         activeTasks = Array.isArray(tasksRes) ? tasksRes : (tasksRes.tasks || []);
       } catch (_) {}
 
-      const totalNodes = overview.total_nodes || nodes.length || 0;
-      const onlineNodes = overview.online_nodes || nodes.filter(n => n.status === "online").length;
-      const activeNodes = overview.active_nodes || nodes.filter(n => n.pause_state === "active").length;
-      const pausedNodes = overview.paused_nodes || nodes.filter(n => (n.pause_state && n.pause_state.includes("pause")) || n.pause_state === "draining").length;
+      // Update Infrastructure Health Monitor & Watchdog card dynamically
+      const infraEl = document.getElementById("overview-infra-health");
+      if (infraEl && healthRes) {
+        const rOk = healthRes.redis_status === "healthy";
+        const sOk = healthRes.storage_samba?.status === "healthy";
+        const mOk = healthRes.storage_minio?.status === "healthy";
+        const cOk = healthRes.celery_broker_status === "healthy";
+        const badgeHtml = (ok, okTxt, errTxt) =>
+          `<span style="color: ${ok ? '#10B981' : '#EF4444'}; font-weight: 600;">● ${escapeHtml(ok ? okTxt : errTxt)}</span>`;
+        infraEl.innerHTML = `
+          <div style="display: flex; justify-content: space-between;">
+            <span>FastAPI Backend Gateway (:8001):</span>
+            ${badgeHtml(true, "Online (Healthy)", "Offline")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>Redis Cluster Broker & Telemetry:</span>
+            ${badgeHtml(rOk, `Connected (${healthRes.redis_latency_ms ?? 0}ms)`, "Unreachable")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>Samba CIFS Share:</span>
+            ${badgeHtml(sOk, healthRes.storage_samba?.message || "Mounted", healthRes.storage_samba?.message || "Unreachable")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>MinIO S3 Artifact Store:</span>
+            ${badgeHtml(mOk, healthRes.storage_minio?.message || "Ready", healthRes.storage_minio?.message || "Unreachable")}
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span>Celery Worker Broker:</span>
+            ${badgeHtml(cOk, "Active", "No Workers")}
+          </div>
+        `;
+      }
+
+      const totalNodes = overview.total_nodes ?? nodes.length ?? 0;
+      const onlineNodes = overview.online_nodes ?? nodes.filter(n => n.status === "online").length;
+      const activeNodes = overview.active_nodes ?? nodes.filter(n => n.status === "online" && n.pause_state === "active").length;
+      const pausedNodes = overview.paused_nodes ?? nodes.filter(n => (n.pause_state && n.pause_state.includes("pause")) || n.pause_state === "draining").length;
       const totalGpus = overview.total_gpus || nodes.reduce((acc, n) => acc + (n.physical?.gpu_count || 1), 0);
       const activeCount = activeTasks.length || overview.active_trials_count || 0;
 
@@ -307,6 +358,66 @@ window.ViewOverview = {
       document.getElementById("metric-gpus").textContent = totalGpus;
       document.getElementById("metric-gpus-sub").textContent = `${totalGpus} Accelerators`;
       document.getElementById("metric-active").textContent = activeCount;
+
+      // Proactive Alerts Banner
+      const alerts = [];
+      const hotNodes = nodes.filter(n => {
+        const t = n.physical?.gpu_temp_c ?? n.physical?.gpu_temperature_c ?? n.nvml?.gpu_temp ?? n.gpu_temp ?? 0;
+        return Number(t) >= 85;
+      });
+      if (hotNodes.length) {
+        alerts.push(`🔥 Temperatura crítica (>=85°C) en ${hotNodes.map(n => n.hostname || n.worker_ip || n.ip).join(", ")}`);
+      }
+      const offlineCount = nodes.filter(n => n.status && n.status !== "online").length;
+      if (offlineCount > 0) {
+        alerts.push(`⚠️ ${offlineCount} nodo(s) fuera de línea detectados`);
+      }
+      const queuedCount = (this.queuedData && this.queuedData.length)
+        || (window.workbench?.cachedQueuedTasks && window.workbench.cachedQueuedTasks.length)
+        || overview.queued_tasks_count
+        || 0;
+      if (queuedCount > 0 && activeNodes === 0) {
+        alerts.push(`⏳ Hay ${queuedCount} tareas en cola sin invokers activos`);
+      }
+      const alertBanner = document.getElementById("overview-alerts-banner");
+      if (alertBanner) {
+        if (alerts.length) {
+          alertBanner.style.display = "flex";
+          alertBanner.className = `alert-banner ${hotNodes.length ? "critical" : ""}`;
+          alertBanner.innerHTML = `<div><strong>Alertas Proactivas:</strong> ${escapeHtml(alerts.join("  •  "))}</div><button class="btn btn-sm btn-secondary" onclick="window.workbench.switchView('nodes')">Inspeccionar Nodos</button>`;
+        } else {
+          alertBanner.style.display = "none";
+        }
+      }
+
+      // Live Topology Graph
+      try {
+        const topo = await window.apiClient.getClusterTopology();
+        const topoGrid = document.getElementById("overview-topology-grid");
+        const topoBadge = document.getElementById("topology-summary-badge");
+        if (topoBadge && topo.summary) {
+          topoBadge.textContent = `${topo.summary.total_invokers} Invokers · ${topo.summary.redis_latency_ms}ms Redis`;
+        }
+        if (topoGrid && Array.isArray(topo.nodes)) {
+          topoGrid.innerHTML = topo.nodes.map(tn => {
+            const st = tn.status || "online";
+            const badgeCls = st === "online" ? "badge-green" : st === "paused" ? "badge-yellow" : st === "draining" ? "badge-blue" : "badge-red";
+            const meta = tn.type === "invoker"
+              ? `${escapeHtml(tn.gpu || "GPU")} · ${tn.vram_pct ?? 0}% · ${tn.temp_c ?? "--"}°C`
+              : escapeHtml(tn.type.toUpperCase());
+            const clickAttr = tn.type === "invoker" ? `onclick="window.workbench.switchView('nodes')" style="cursor:pointer;"` : "";
+            return `
+              <div class="topology-node ${escapeHtml(st)}" ${clickAttr}>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong style="color:var(--text-bright);">${escapeHtml(tn.label)}</strong>
+                  <span class="badge ${badgeCls}">${escapeHtml(st.toUpperCase())}</span>
+                </div>
+                <div style="color:var(--text-secondary);font-family:var(--font-mono);font-size:10.5px;">${meta}</div>
+              </div>
+            `;
+          }).join("");
+        }
+      } catch (_) {}
 
       // 1. Render Active Tasks
       const activeBadge = document.getElementById("active-workloads-badge");
@@ -458,7 +569,7 @@ window.ViewOverview = {
 
     if (queueSel) {
       const curr = queueSel.value || "All";
-      const queues = Array.from(new Set(tasks.map(t => t.queue_name || "wyolo_gpu_queue"))).filter(Boolean).sort();
+      const queues = Array.from(new Set(tasks.map(t => t.queue_name || t.queue || "wyolo_gpu_queue"))).filter(Boolean).sort();
       queueSel.innerHTML = `<option value="All">Todas las Colas / Nodos</option>` +
         queues.map(q => `<option value="${escapeHtml(q)}">${escapeHtml(q)}</option>`).join("");
       queueSel.value = queues.includes(curr) ? curr : "All";
@@ -521,17 +632,20 @@ window.ViewOverview = {
     const modelFilter = document.getElementById("overview-queued-filter-model")?.value || "All";
 
     const filtered = (this.queuedData || []).filter(t => {
-      if (queueFilter !== "All" && (t.queue_name || "wyolo_gpu_queue") !== queueFilter) return false;
-      if (prioFilter !== "All" && ((t.priority || "NORMAL").toUpperCase()) !== prioFilter) return false;
+      const tQueue = t.queue_name || t.queue || "wyolo_gpu_queue";
+      const tId = t.task_id || t.id || "";
+      const tPrio = String(t.priority || "low").toLowerCase();
+      if (queueFilter !== "All" && tQueue !== queueFilter) return false;
+      if (prioFilter !== "All" && tPrio !== prioFilter.toLowerCase()) return false;
       if (modelFilter !== "All" && (t.model || "yolo") !== modelFilter) return false;
       if (q) {
         const text = [
           t.study_name || "",
-          t.task_id || "",
+          tId,
           t.author || "",
           t.model || "",
           t.dataset || "",
-          t.queue_name || ""
+          tQueue
         ].join(" ").toLowerCase();
         if (!text.includes(q)) return false;
       }
@@ -584,16 +698,17 @@ window.ViewOverview = {
     if (btnNext) btnNext.disabled = (this.queuedPage >= totalPages);
 
     tbody.innerHTML = pagedTasks.map(t => {
-      const studyName = t.study_name || t.task_id || "Queued Job";
+      const tid = t.task_id || t.id || "";
+      const studyName = t.study_name || tid || "Queued Job";
       const author = t.author || "Unknown";
-      const qName = t.queue_name || "wyolo_gpu_queue";
+      const qName = t.queue_name || t.queue || "wyolo_gpu_queue";
       const isNodeQueue = qName.includes(".") || qName.startsWith("192.") || qName.startsWith("worker");
       const qBadge = isNodeQueue
         ? `<span class="badge badge-green" title="Direct Node Queue">${escapeHtml(qName)}</span>`
         : `<span class="badge badge-blue" title="Public Celery Queue">${escapeHtml(qName)}</span>`;
       const model = t.model || "yolo";
       const dataset = t.dataset || "N/A";
-      const prio = (t.priority || "NORMAL").toUpperCase();
+      const prio = (t.priority || "low").toUpperCase();
       const prioBadge = prio === "HIGH"
         ? `<span class="badge badge-amber">${prio}</span>`
         : `<span class="badge badge-blue">${prio}</span>`;
@@ -603,7 +718,7 @@ window.ViewOverview = {
         <tr>
           <td>
             <div><strong>${escapeHtml(studyName)}</strong></div>
-            <div style="font-size: 10px; color: var(--vscode-fg-muted); font-family: var(--vscode-mono-family);">${escapeHtml(t.task_id || '')}</div>
+            <div style="font-size: 10px; color: var(--vscode-fg-muted); font-family: var(--vscode-mono-family);">${escapeHtml(tid)}</div>
           </td>
           <td><span style="color: var(--vscode-fg-muted); font-size: 12px;">${escapeHtml(author)}</span></td>
           <td>${qBadge}</td>
@@ -614,7 +729,7 @@ window.ViewOverview = {
           <td>${prioBadge}</td>
           <td><span style="font-size: 11px; color: var(--vscode-fg-muted);">${escapeHtml(queuedAt)}</span></td>
           <td>
-            <button class="btn btn-danger btn-sm" id="btn-cancel-q-${t.task_id}" onclick="window.ViewOverview.cancelQueuedTask('${t.task_id}', '${escapeHtml(studyName)}')" title="Cancelar y eliminar de cola">
+            <button class="btn btn-danger btn-sm" id="btn-cancel-q-${tid}" onclick="window.ViewOverview.cancelQueuedTask('${tid}', '${escapeHtml(studyName)}')" title="Cancelar y eliminar de cola">
               🗑️ Cancel
             </button>
           </td>
@@ -707,17 +822,20 @@ window.ViewOverview = {
     const modelFilter = document.getElementById("overview-queued-filter-model")?.value || "All";
 
     const filtered = (this.queuedData || []).filter(t => {
-      if (queueFilter !== "All" && (t.queue_name || "wyolo_gpu_queue") !== queueFilter) return false;
-      if (prioFilter !== "All" && ((t.priority || "NORMAL").toUpperCase()) !== prioFilter) return false;
+      const tQueue = t.queue_name || t.queue || "wyolo_gpu_queue";
+      const tId = t.task_id || t.id || "";
+      const tPrio = String(t.priority || "low").toLowerCase();
+      if (queueFilter !== "All" && tQueue !== queueFilter) return false;
+      if (prioFilter !== "All" && tPrio !== prioFilter.toLowerCase()) return false;
       if (modelFilter !== "All" && (t.model || "yolo") !== modelFilter) return false;
       if (q) {
         const text = [
           t.study_name || "",
-          t.task_id || "",
+          tId,
           t.author || "",
           t.model || "",
           t.dataset || "",
-          t.queue_name || ""
+          tQueue
         ].join(" ").toLowerCase();
         if (!text.includes(q)) return false;
       }
@@ -741,7 +859,7 @@ window.ViewOverview = {
     }
 
     window.workbench.logTerminal("WARN", `Cancelando en lote ${filtered.length} tareas filtradas...`);
-    const taskIds = filtered.map(t => t.task_id);
+    const taskIds = filtered.map(t => t.task_id || t.id).filter(Boolean);
 
     try {
       const res = await window.apiClient.deleteQueuedTasksBatch(taskIds);

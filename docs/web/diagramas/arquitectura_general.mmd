@@ -1,0 +1,11 @@
+flowchart TD
+    Browser["Navegador Web (SPA Vanilla JS :8501)"] -->|"GET / /config.js /css /js"| UIServer["ui/server.py (ThreadingHTTPServer :8501)"]
+    Browser -->|"/api/v1/* (directo o proxy)"| UIServer
+    UIServer -->|"proxy_helper.py"| API["FastAPI Gateway (:8001, api/backend/app.py)"]
+    Browser -->|"REST + SSE /api/v1/cluster/stream"| API
+    API --> Routers["9 Routers (auth, overview, invokers, tasks, governance, storage_finops...)"]
+    Routers -->|"Threadpool def / asyncio.to_thread"| Repo["ClusterRepository (api/backend/redis_client.py)"]
+    Repo -->|"wredis"| Redis[("Redis Cluster Broker & Telemetry")]
+    Repo -->|"Celery inspect / control"| Celery["Celery Invokers"]
+    Repo -->|"TCP 23449 / HTTP 23439"| Storage["Samba CIFS & MinIO S3"]
+    Repo -->|"k8s_api_helper.py"| K8s["Kubernetes API (RKE2/K3s)"]
